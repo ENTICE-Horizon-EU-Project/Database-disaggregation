@@ -88,7 +88,9 @@ python scripts/export_gtap.py '/path/to/saved/result' 'build/gtap' \
 ```
 
 Global template observations use explicit direct process and combustion gas
-coefficients per USD. The adapter records regional profiles, unknown units,
+coefficients and observed external energy components per USD. Energy is converted
+to Mtoe using 1 toe = 41.868 GJ. Components documented as internal, recovered or
+autoproduced stay in the source review, with their mass retained in the parent. The adapter records regional profiles, unknown units,
 physical functional units and CO2-equivalent indicators for further review.
 The source audit preserves file hashes and row references.
 
@@ -109,5 +111,7 @@ explicit source selection. Files are written through a temporary directory and
 published together only after the requested writers succeed. Existing exchange
 directories require a new destination.
 
+Energy conversions follow the
+[IEA unit converter](https://www.iea.org/data-and-statistics/data-tools/unit-converter).
 GAMS symbol and domain details follow the
 [GAMS Transfer documentation](https://www.gams.com/latest/docs/API_PY_GAMSTRANSFER.html).

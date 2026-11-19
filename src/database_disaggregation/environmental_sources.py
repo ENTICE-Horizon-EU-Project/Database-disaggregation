@@ -17,7 +17,7 @@ OBSERVATION_COLUMNS = ['Region','Sector','Account','Quantity','Unit','Kind','Sou
 
 
 def collect_template_observations(database, data_root):
-    """Read GLOBAL direct mass coefficients from the selected partner templates.
+    """Read GLOBAL direct mass and energy coefficients from partner templates.
 
     Regional profiles, CO2-equivalent aggregates, physical functional units and
     unknown units are reported for review. No donor profile is fabricated.
@@ -57,40 +57,51 @@ def collect_template_observations(database, data_root):
                     gas = re.match(r'^(CO2|CH4|N2O|SF6|BC|CO|NH3|NMVOC|NOX|OC|PM10|PM2\.5|SO2)(?:\s|$)', label, flags=re.IGNORECASE)
                     account = gas.group(1).upper() if gas else None
                     account = 'PM2' if account == 'PM2.5' and 'PM2' in source.units['Satellite account'].index else account
+                    conversion = 0.001 if unit == 'kg' else 1.
+                    target_unit = 'M ton'
                     if row[0] == 'Energy':
-                        reason = 'Energy scope needs reconciliation of external purchases, internal fuels and electricity autoproduction.'
+                        account, target_unit = 'energy', 'M toe'
+                        conversions = {'GJ':1/41.868, 'MJ':1/41868, 'kWh':.0036/41.868,
+                                       'MWh':3.6/41.868, 'GWh':3600/41.868, 'toe':1.}
+                        conversion = conversions.get(unit)
+                        notes = normalise(row[5] or '')
+                        if conversion is None:
+                            reason = 'Unknown physical energy unit.'
+                        elif any(term in notes for term in ('internal', 'by-product', 'autoproduction', 'self-sufficiency')):
+                            reason = 'Internal/recovered/autoproduced energy kept for scope review; external-input components allocated separately.'
                     elif account is None:
                         reason = 'Unmapped emission label or aggregate GHG indicator.'
                     elif unit not in ('t', 'kg', 'tonne', 'tonnes'):
                         reason = 'Physical gas mass required; CO2-equivalent values need their source GWP convention.'
-                    elif str(names[col]).strip().upper() != 'GLOBAL':
+                    if reason is None and str(names[col]).strip().upper() != 'GLOBAL':
                         reason = 'Regional profile requires explicit country coverage and output weights.'
-                    elif types[col] != 'monetary' or functional[col+1] != 'USD' or not isinstance(functional[col], (int,float)) or functional[col] <= 0:
+                    if reason is None and (types[col] != 'monetary' or functional[col+1] != 'USD' or not isinstance(functional[col], (int,float)) or functional[col] <= 0):
                         reason = 'Expected a monetary functional unit in USD.'
-                    elif account not in source.units['Satellite account'].index:
+                    if reason is None and account not in source.units['Satellite account'].index:
                         reason = 'Emission account absent from the baseline.'
-                    elif source.units['Satellite account'].loc[account, 'unit'] != 'M ton':
-                        reason = 'Template adapter expects baseline mass in million tonnes.'
+                    if reason is None and source.units['Satellite account'].loc[account, 'unit'] != target_unit:
+                        reason = f'Template adapter expects baseline physical units {target_unit}.'
                     if reason:
                         excluded.append(dict(Sector=sector, Source=identifier, Label=label, Quantity=value, Unit=unit, Reason=reason))
                         continue
                     if not math.isfinite(value) or value < 0:
                         raise ValueError(f'Invalid direct release in {identifier}')
                     component = normalise(label)
-                    component_kind = ('process' if 'process' in component else
+                    component_kind = (normalise(row[1]) if row[0] == 'Energy' else
+                                      'process' if 'process' in component else
                                       'combustion' if 'combustion' in component else 'total')
                     seen = components[account]
                     if component_kind in seen or (seen and ('total' in seen or component_kind == 'total')):
                         raise ValueError(f'Overlapping direct emission components for {sector}/{account}.')
                     seen.add(component_kind)
                     # t/USD and Mton/MUSD have the same numerical coefficient.
-                    totals[account] += value / functional[col] * (0.001 if unit == 'kg' else 1.)
+                    totals[account] += value / functional[col] * conversion
                     evidence[account].append(identifier)
             for account, coefficient in totals.items():
                 for region in regions:
                     rows.append(dict(Region=region, Sector=sector, Account=account, Quantity=coefficient,
-                        Unit='M ton', Kind='coefficient', Source=' | '.join(evidence[account]),
-                        Assumption='GLOBAL template intensity per USD transferred to solved 2023 output; direct process and combustion components added.'))
+                        Unit='M toe' if account == 'energy' else 'M ton', Kind='coefficient', Source=' | '.join(evidence[account]),
+                        Assumption='GLOBAL template intensity per USD transferred to solved 2023 output; disjoint direct release/external-energy components added; 1 toe = 41.868 GJ.'))
             if totals or any(e['Sector'] == sector for e in excluded):
                 files[str(path)] = digest(path)
         finally:

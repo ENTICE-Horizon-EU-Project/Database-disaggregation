@@ -144,13 +144,17 @@ def test_template_mass_conversion_combines_disjoint_components_and_audits_co2e(t
                 (None,)*6+(1.,'USD'), (None,)*8, (None,)*8,
                 ('Emissions','CO2','CO2 emissions - Process',None,None,None,.002,'t'),
                 ('Emissions','CO2','CO2 emissions - Combustion',None,None,None,3.,'kg'),
-                ('Emissions','GHG','GHG GWP100',None,None,None,5.,'t CO2eq')]:
+                ('Emissions','GHG','GHG GWP100',None,None,None,5.,'t CO2eq'),
+                ('Energy','Natural gas','Natural gas',None,None,None,.041868,'GJ'),
+                ('Energy','Internal gas','Gas products',None,None,'Internal recovered fuel',1.,'GJ')]:
         sheet.append(row)
     book.save(path)
     observed, audit = collect_template_observations(database,tmp_path)
-    assert len(observed) == 2
-    assert set(observed.Quantity) == {.005}
-    assert len(audit['excluded']) == 1
+    assert len(observed) == 4
+    assert set(observed.loc[observed.Account == 'CO2', 'Quantity']) == {.005}
+    assert set(observed.loc[observed.Account == 'energy', 'Quantity']) == {.001}
+    assert set(observed.loc[observed.Account == 'energy', 'Unit']) == {'M toe'}
+    assert len(audit['excluded']) == 2
     assert str(path) in audit['files']
 
 
