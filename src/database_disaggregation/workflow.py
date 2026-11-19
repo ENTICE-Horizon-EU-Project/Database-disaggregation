@@ -84,6 +84,11 @@ def export_database(database, directory, *, inputs=None, notes=None, gtap_format
                     or not environmental.emissions.columns.equals(database.E.columns)):
                 raise ValueError('Recalculated extensions do not match the exported database.')
             environmental.emissions.to_parquet(staging/'flows/E.parquet')
+            if environmental.final_demand is not None:
+                if (not environmental.final_demand.index.equals(database.EY.index)
+                        or not environmental.final_demand.columns.equals(database.EY.columns)):
+                    raise ValueError('Reconstructed EY does not match the exported database.')
+                environmental.final_demand.to_parquet(staging/'flows/EY.parquet')
             (staging/'environmental_report.json').write_text(json.dumps(environmental.report, indent=2, allow_nan=False)+'\n')
             environmental.observations.to_csv(staging/'environmental_observations.csv', index=False)
             environmental.allocation.to_csv(staging/'environmental_allocation.csv', index=False)

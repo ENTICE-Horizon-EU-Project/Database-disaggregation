@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from .flows import FlowSource, digest
+from database_disaggregation.original_extensions import CO2_DEFINITION
 
 
 TABLES = {
@@ -45,7 +46,11 @@ def _write_gdx(directory, sets, units):
     except ImportError as exc:
         raise ImportError('GDX export needs gamsapi and an installed GAMS runtime; CSV export is available separately.') from exc
     container = gt.Container()
-    domains = {name: container.addSet(name, records=items) for name, items in sets.items()}
+    domains = {}
+    for name, items in sets.items():
+        records = ([[item, CO2_DEFINITION['definition'] if item == 'CO2' else ''] for item in items]
+                   if name == 'ext' else items)
+        domains[name] = container.addSet(name, records=records)
     aliases = {'COMM':'comm', 'AGENT':'agt', 'REG':'reg', 'SRC':'reg', 'DST':'reg',
                'FACTOR':'fac', 'EXTENSION':'ext'}
     for symbol, (filename, keys) in TABLES.items():
@@ -53,7 +58,9 @@ def _write_gdx(directory, sets, units):
                               keep_default_na=False, float_precision='round_trip')
         for key in keys:
             records[key] = pd.Categorical(records[key], categories=sets[aliases[key]])
-        container.addParameter(symbol, domain=[domains[aliases[key]] for key in keys], records=records)
+        description = 'Direct extension totals; CO2 combines available combustion and production/process components.' if symbol == 'EAGG' else ''
+        container.addParameter(symbol, domain=[domains[aliases[key]] for key in keys], records=records,
+                               description=description)
     unit_set = container.addSet('unit', records=list(dict.fromkeys(units['Unit'])))
     for kind, domain in [('Sector','comm'), ('Factor of production','fac'), ('Satellite account','ext')]:
         records = units.loc[units['Type'] == kind, ['Item', 'Unit']]
@@ -83,6 +90,11 @@ def export_gtap(database, directory, *, formats=('csv', 'gdx'), environmental=No
         if not environmental.emissions.index.equals(frames['E'].index) or not environmental.emissions.columns.equals(frames['E'].columns):
             raise ValueError('Recalculated extensions do not match the database axes.')
         frames['E'] = environmental.emissions
+        if environmental.final_demand is not None:
+            if (not environmental.final_demand.index.equals(frames['EY'].index)
+                    or not environmental.final_demand.columns.equals(frames['EY'].columns)):
+                raise ValueError('Reconstructed EY does not match the database axes.')
+            frames['EY'] = environmental.final_demand
     z, y, x = frames['Z'], frames['Y'], frames['X']
     if not z.index.equals(z.columns) or not y.index.equals(z.index) or not x.index.equals(z.index):
         raise ValueError('Z, Y and independent X must share the sector axis.')
@@ -141,6 +153,7 @@ def export_gtap(database, directory, *, formats=('csv', 'gdx'), environmental=No
         counts['XOUT'] = len(x_records)
         units.to_csv(staging/'units.csv', index=False)
         (staging/'sets.json').write_text(json.dumps(sets, indent=2)+'\n')
+        (staging/'emission_scope.json').write_text(json.dumps(CO2_DEFINITION, indent=2)+'\n')
         if environmental is not None:
             environmental.observations.to_csv(staging/'environmental_observations.csv', index=False)
             environmental.allocation.to_csv(staging/'environmental_allocation.csv', index=False)
@@ -157,6 +170,7 @@ def export_gtap(database, directory, *, formats=('csv', 'gdx'), environmental=No
             domestic_scope='Within model region; aggregated regions include their internal bilateral flows.',
             factor_detail='Aggregated factor categories by producing region/user in VAGG.',
             extension_detail='Aggregated physical accounts by producing region/user in EAGG.',
+            co2=CO2_DEFINITION,
             environmental_status=environmental.report['status'] if environmental else 'pending' if 'E' in source.metadata.get('pending_recalculations', []) else 'as_supplied',
             pending_recalculations=source.metadata.get('pending_recalculations', []),
             independent_output=True,

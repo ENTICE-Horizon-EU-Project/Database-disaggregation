@@ -39,12 +39,35 @@ factor, input-origin and fuel dimensions. Units are stored in `units.csv` and
 the GDX unit mapping sets. The reduced schema is identified by
 `entice-gtap-aggregate-v1` and can be reloaded with `read_gtap_export`.
 
+## CO2 supplied for subsequent disaggregation
+
+The exchange contains one `CO2` account in million tonnes of CO2 for each
+producing region and activity. Available combustion, production and process
+components are summed into that account. `emission_scope.json`, the exchange
+manifest and the GDX explanatory text specify this convention. Maksym will
+distinguish the components and reconstruct the detailed source/fuel allocation.
+
+Collected child-sector amounts retain their reported coverage. The observation
+table includes `ReportedComponents` and `EmissionCoverage`; missing component
+information is recorded as unspecified. Cement's EMQO observation supplies an
+output-based component with unverified combustion coverage. Its value is
+delivered in the aggregate CO2 account, with that qualification in the audit.
+Summing the available components preserves their reported quantity. Emission
+coverage follows the source qualification recorded for each technology.
+
 ## Environmental allocation
 
 `workflow.recalculate_extensions(result, original_baseline, observations, ...)`
 rebuilds E from the original pre-split GTAP budgets. Supply the complete mapping
 of child sectors to original parents through `parents=` or the saved checkpoint
-state. A regional aggregation can be supplied through `geography=`. Repeating
+state. `original_gtap=` reconstructs E and EY from the original CSV ZIP or
+directory. It includes domestic output records (`COMM=QO`, `SRC=TOT`) and
+endowment-driven records (`COMM=VA`, non-regional sources such as Land and
+Capital). The source driver labels are aggregated into the physical account.
+Every nonzero source record is assigned and physical totals are checked for
+each account. Signed source values are retained and counted in the audit.
+This recovery is necessary for the historical cache that omitted production
+and process records. A regional aggregation can be supplied through `geography=`. Repeating
 the operation against the same original baseline gives the same allocation.
 
 The observation table has `Region`, `Sector`, `Account`, `Quantity`, `Unit`,
@@ -57,7 +80,8 @@ mass in the residual parent, and their child zero denotes unallocated coverage.
 
 For each region, account and original parent, the residual equals the original
 GTAP total minus accepted child observations. All other sectors retain their
-baseline totals. EY is carried through with the household/final-demand data.
+baseline totals. With `original_gtap`, EY is also reconstructed from the original
+household/final-demand observations and delivered alongside E.
 The allocator checks reaggregation across every parent and every account.
 
 An observation sum above the parent budget raises by default.
@@ -70,6 +94,7 @@ coverage are saved beside the exchange, so unresolved cells are reviewable.
 ```python
 environmental = workflow.recalculate_extensions(
     result, original_baseline, 'observations.csv', parents=parents,
+    original_gtap='/path/to/Original/2023_csv.zip',
     conflicts='retain_parent',
 )
 workflow.export_database(result, 'build/case/database', environmental=environmental,
@@ -78,6 +103,9 @@ workflow.export_database(result, 'build/case/database', environmental=environmen
 
 The command supports the collected ENTICE sources and verifies both exchange
 formats when requested.
+With `--data-root`, the original `Database/_GTAP Power 2023/Original/2023_csv.zip`
+is selected automatically for complete E/EY recovery. `--original-gtap` can
+select another explicit original CSV directory or ZIP.
 
 ```bash
 python scripts/export_gtap.py '/path/to/saved/result' 'build/gtap' \
@@ -115,3 +143,5 @@ Energy conversions follow the
 [IEA unit converter](https://www.iea.org/data-and-statistics/data-tools/unit-converter).
 GAMS symbol and domain details follow the
 [GAMS Transfer documentation](https://www.gams.com/latest/docs/API_PY_GAMSTRANSFER.html).
+The original emission drivers are described in the
+[GTAP 12 complementary emissions documentation](https://www.gtap.agecon.purdue.edu/resources/res_display.asp?RecordID=7815).

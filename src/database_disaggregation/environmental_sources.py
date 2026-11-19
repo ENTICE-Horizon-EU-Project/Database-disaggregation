@@ -13,7 +13,8 @@ from database_disaggregation.core.registry import Registry, normalise
 from database_disaggregation.export.flows import FlowSource, digest
 
 
-OBSERVATION_COLUMNS = ['Region','Sector','Account','Quantity','Unit','Kind','Source','Assumption']
+OBSERVATION_COLUMNS = ['Region','Sector','Account','Quantity','Unit','Kind','Source','Assumption',
+                       'ReportedComponents','EmissionCoverage']
 
 
 def collect_template_observations(database, data_root):
@@ -101,7 +102,9 @@ def collect_template_observations(database, data_root):
                 for region in regions:
                     rows.append(dict(Region=region, Sector=sector, Account=account, Quantity=coefficient,
                         Unit='M toe' if account == 'energy' else 'M ton', Kind='coefficient', Source=' | '.join(evidence[account]),
-                        Assumption='GLOBAL template intensity per USD transferred to solved 2023 output; disjoint direct release/external-energy components added; 1 toe = 41.868 GJ.'))
+                        Assumption='GLOBAL template intensity per USD transferred to solved 2023 output; disjoint direct release/external-energy components added; 1 toe = 41.868 GJ.',
+                        ReportedComponents='Unspecified' if 'total' in components[account] else '; '.join(sorted(components[account])),
+                        EmissionCoverage='Available reported components; the combustion/production/process split is delegated to Maksym.'))
             if totals or any(e['Sector'] == sector for e in excluded):
                 files[str(path)] = digest(path)
         finally:
@@ -156,7 +159,9 @@ def collect_historical_observations(database, data_root, geography, *, usd_2017_
         for (region, account), quantity in sorted(totals.items()):
             rows.append(dict(Region=region, Sector='CEM', Account=account,
                 Quantity=quantity/(math.fsum(budgets[(region,account)].values())*usd_2017_to_2023),
-                Unit='M ton', Kind='coefficient', Source=f'{emission_path} | {output_path}', Assumption=assumption))
+                Unit='M ton', Kind='coefficient', Source=f'{emission_path} | {output_path}', Assumption=assumption,
+                ReportedComponents='Output-based releases (EMQO)',
+                EmissionCoverage='Reported output-based component; combustion coverage is unverified.'))
         files.update({str(p):digest(p) for p in (emission_path,output_path)})
     if 'BAR' in active:
         emission_path = root/'Data collection/Raw data/CMCC/eNextGen sources/Emissions_Cultivation of barley_2502205_CMCC_AWY.xlsx'
@@ -195,7 +200,8 @@ def collect_historical_observations(database, data_root, geography, *, usd_2017_
                 rows.append(dict(Region=region, Sector='BAR', Account='N2O',
                     Quantity=quantity/(math.fsum(denominators[region].values())*usd_2017_to_2023),
                     Unit='M ton', Kind='coefficient', Source=f'{emission_path}:N2O_residue_barley | {output_path}:Total production 2017',
-                    Assumption=assumption+' Crop-residue component only; cereal CO2-equivalent aggregate excluded.'))
+                    Assumption=assumption+' Crop-residue component only; cereal CO2-equivalent aggregate excluded.',
+                    ReportedComponents='Crop-residue N2O', EmissionCoverage='Crop-residue component only.'))
         finally:
             book.close()
         files.update({str(p):digest(p) for p in (emission_path,output_path)})

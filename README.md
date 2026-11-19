@@ -175,6 +175,9 @@ be exported with `workflow.export_gtap`. The environmental post-processing
 stage allocates observed direct releases to new sectors and retains the
 original parent totals. See [GTAP export and environmental allocation](docs/gtap-export.md)
 for the aggregate factor/extension schema, coverage handling and source adapters.
+The exchange delivers one CO2 account with the available combustion and
+production/process components summed together. Original GTAP E/EY recovery
+and the recorded collection coverage support Maksym's subsequent disaggregation.
 
 A dashboard can also read an existing checkpoint and its matching benchmark:
 

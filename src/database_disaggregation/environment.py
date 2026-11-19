@@ -15,10 +15,11 @@ class EnvironmentalResult:
     observations: pd.DataFrame
     allocation: pd.DataFrame
     report: dict
+    final_demand: pd.DataFrame | None = None
 
 
 def recalculate_extensions(database, baseline, observations, *, parents=None, geography=None,
-                           conflicts='raise', atol=1e-10, rtol=1e-8):
+                           original_gtap=None, conflicts='raise', atol=1e-10, rtol=1e-8):
     """Rebuild E from the pre-split budget and explicit, canonical observations.
 
     Observations contain Region, Sector, Account, Quantity, Unit, Kind and Source.
@@ -26,6 +27,8 @@ def recalculate_extensions(database, baseline, observations, *, parents=None, ge
     All values describe direct releases or energy consumption in the selected
     model geography. Components must be combined and units converted upstream.
     Missing child observations retain their mass in the residual parent.
+    original_gtap reconstructs E and EY from the delivered CSV directory/ZIP,
+    including output/process records with SRC=TOT, before allocating children.
 
     conflicts='retain_parent' leaves a conflicting region/account/family budget
     in the parent and records all rejected observations for that coordinate.
@@ -41,16 +44,28 @@ def recalculate_extensions(database, baseline, observations, *, parents=None, ge
         raise ValueError('Supply the complete child-to-original-parent mapping.')
     if set(parents) & set(parents.values()):
         raise ValueError('Parent mapping must resolve every child to an original baseline sector.')
-    original = native.read('E')
+    from database_disaggregation.original_extensions import CO2_DEFINITION, read_original_extensions
+    final_demand, recovery = None, None
+    if original_gtap is not None:
+        original, final_demand, recovery = read_original_extensions(native, original_gtap)
+    else:
+        original = native.read('E')
     if geography is not None:
         from database_disaggregation.core.geography import aggregate_frame
         original = aggregate_frame(original, geography)
+        if final_demand is not None:
+            final_demand = aggregate_frame(final_demand, geography)
     output = result.read('X')
     current = result.read('E')
     if not current.columns.equals(output.index) or output.shape[1] != 1:
         raise ValueError('E columns must match the saved X axis.')
     if not original.index.equals(current.index):
         original = original.reindex(current.index)
+    if final_demand is not None:
+        target = result.read('EY')
+        final_demand = final_demand.reindex(index=target.index, columns=target.columns)
+        if not np.isfinite(final_demand.to_numpy()).all():
+            raise ValueError('Original GTAP EY must cover the result final-demand axes.')
     if original.isna().any().any() or not np.isfinite(original.to_numpy()).all():
         raise ValueError('Baseline extension accounts must cover the result accounts with finite values.')
     if not np.isfinite(output.to_numpy()).all() or (output.to_numpy() < 0).any():
@@ -70,6 +85,11 @@ def recalculate_extensions(database, baseline, observations, *, parents=None, ge
     if not set(required).issubset(observed.columns):
         raise ValueError(f'Observations require columns {required}.')
     observed = observed.reset_index(drop=True)
+    for column in ('ReportedComponents', 'EmissionCoverage'):
+        if column not in observed:
+            observed[column] = 'Unspecified in the supplied observation.'
+        else:
+            observed[column] = observed[column].fillna('Unspecified in the supplied observation.')
     if observed.duplicated(['Region', 'Sector', 'Account']).any():
         raise ValueError('Duplicate environmental coordinate; combine documented nonoverlapping components first.')
     observed['Allocated'] = 0.
@@ -92,10 +112,6 @@ def recalculate_extensions(database, baseline, observations, *, parents=None, ge
             raise ValueError('Nonfinite environmental total after applying output.')
         if quantity > 0 and float(output.loc[(region, 'Sector', child)].iloc[0]) == 0:
             raise ValueError(f'Positive direct releases require positive child output: {region}/{child}')
-        if not math.isfinite(quantity):
-            raise ValueError('Environmental quantity overflowed during output conversion.')
-        if quantity > 0 and float(output.loc[(region, 'Sector', child)].iloc[0]) == 0:
-            raise ValueError(f'Positive environmental total for zero-output sector {region}/{child}.')
         values[(region, child, account)] = (i, quantity)
     rebuilt = pd.DataFrame(0., index=current.index, columns=current.columns)
     allocations, conflicts_found = [], []
@@ -156,5 +172,7 @@ def recalculate_extensions(database, baseline, observations, *, parents=None, ge
         maximum_reaggregation_error=float(np.abs(collapsed.to_numpy()-reference.to_numpy()).max(initial=0.)),
         status='partial' if conflicts_found or (allocation['Unobserved_children'] > 0).any() else 'complete',
         missing_observations='Retained in residual parent; child zero denotes unallocated coverage.',
-        baseline=native.provenance())
-    return EnvironmentalResult(rebuilt, observed, allocation, report)
+        baseline=native.provenance(), co2=CO2_DEFINITION,
+        original_gtap_reconstruction=recovery,
+        final_demand_extensions='Reconstructed from original GTAP records.' if final_demand is not None else 'As supplied.')
+    return EnvironmentalResult(rebuilt, observed, allocation, report, final_demand)
