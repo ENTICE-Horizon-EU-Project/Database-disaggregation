@@ -164,10 +164,17 @@ result = workflow.assemble_database(solution)
 
 # Results analysis: export the database and create the interactive dashboard.
 exported = workflow.export_database(
-    result, 'build/new-case/database', inputs=prepared.workbook,
+    result, 'build/new-case/database', inputs=prepared.workbook, gtap_formats=('csv', 'gdx'),
 )
 workflow.build_dashboard(exported, 'build/new-case/dashboard.html')
 ```
+
+Add `gtap_formats=('csv', 'gdx')` to `workflow.export_database` to generate a
+GTAP exchange package alongside the saved matrices. Existing checkpoints can
+be exported with `workflow.export_gtap`. The environmental post-processing
+stage allocates observed direct releases to new sectors and retains the
+original parent totals. See [GTAP export and environmental allocation](docs/gtap-export.md)
+for the aggregate factor/extension schema, coverage handling and source adapters.
 
 A dashboard can also read an existing checkpoint and its matching benchmark:
 
