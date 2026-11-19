@@ -60,7 +60,10 @@ coverage follows the source qualification recorded for each technology.
 `workflow.recalculate_extensions(result, original_baseline, observations, ...)`
 rebuilds E from the original pre-split GTAP budgets. Supply the complete mapping
 of child sectors to original parents through `parents=` or the saved checkpoint
-state. `original_gtap=` reconstructs E and EY from the original CSV ZIP or
+state. A partial checkpoint's declared children are restricted to activities
+present in its saved sector axis. Planned activities still in their parents are
+listed in the exchange manifest and the allocation report.
+`original_gtap=` reconstructs E and EY from the original CSV ZIP or
 directory. It includes domestic output records (`COMM=QO`, `SRC=TOT`) and
 endowment-driven records (`COMM=VA`, non-regional sources such as Land and
 Capital). The source driver labels are aggregated into the physical account.

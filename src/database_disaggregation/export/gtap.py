@@ -54,10 +54,9 @@ def _write_gdx(directory, sets, units):
     aliases = {'COMM':'comm', 'AGENT':'agt', 'REG':'reg', 'SRC':'reg', 'DST':'reg',
                'FACTOR':'fac', 'EXTENSION':'ext'}
     for symbol, (filename, keys) in TABLES.items():
-        records = pd.read_csv(directory/filename, dtype={key:str for key in keys},
+        key_types = {key:pd.CategoricalDtype(categories=sets[aliases[key]]) for key in keys}
+        records = pd.read_csv(directory/filename, dtype=key_types,
                               keep_default_na=False, float_precision='round_trip')
-        for key in keys:
-            records[key] = pd.Categorical(records[key], categories=sets[aliases[key]])
         description = 'Direct extension totals; CO2 combines available combustion and production/process components.' if symbol == 'EAGG' else ''
         container.addParameter(symbol, domain=[domains[aliases[key]] for key in keys], records=records,
                                description=description)
@@ -127,7 +126,8 @@ def export_gtap(database, directory, *, formats=('csv', 'gdx'), environmental=No
     try:
         for _, (filename, keys) in TABLES.items():
             pd.DataFrame(columns=keys+['VALUE']).to_csv(staging/filename, index=False)
-        pd.DataFrame(columns=['VAR','COMM','AGENT','SRC','DST','VALUE']).to_csv(staging/'GSDFSRCxDST.csv', index=False)
+        if 'csv' in formats:
+            pd.DataFrame(columns=['VAR','COMM','AGENT','SRC','DST','VALUE']).to_csv(staging/'GSDFSRCxDST.csv', index=False)
         counts = {symbol:0 for symbol in TABLES}
         for name in ('Z','Y'):
             for records in _sparse(frames[name]):
@@ -139,8 +139,9 @@ def export_gtap(database, directory, *, formats=('csv', 'gdx'), environmental=No
                     keys = TABLES[symbol][1]
                     selected[keys+['VALUE']].to_csv(staging/TABLES[symbol][0], mode='a', header=False, index=False)
                     counts[symbol] += len(selected)
-                records.insert(0, 'VAR', np.where(domestic, 'DOM', 'VFOB'))
-                records.to_csv(staging/'GSDFSRCxDST.csv', mode='a', header=False, index=False)
+                if 'csv' in formats:
+                    records.insert(0, 'VAR', np.where(domestic, 'DOM', 'VFOB'))
+                    records.to_csv(staging/'GSDFSRCxDST.csv', mode='a', header=False, index=False)
         for name, symbol, key in [('V','VAGG','FACTOR'), ('VY','VAGG','FACTOR'),
                                   ('E','EAGG','EXTENSION'), ('EY','EAGG','EXTENSION')]:
             for records in _sparse(frames[name], extension=True):
@@ -163,7 +164,6 @@ def export_gtap(database, directory, *, formats=('csv', 'gdx'), environmental=No
         if 'csv' not in formats:
             for filename, _ in TABLES.values():
                 (staging/filename).unlink()
-            (staging/'GSDFSRCxDST.csv').unlink()
         manifest = dict(format='entice-gtap-aggregate-v1', created_at=datetime.now(timezone.utc).isoformat(),
             formats=list(formats), record_counts=counts, source=source.provenance(),
             symbols={k:keys for k,(_,keys) in TABLES.items()},
@@ -171,6 +171,10 @@ def export_gtap(database, directory, *, formats=('csv', 'gdx'), environmental=No
             factor_detail='Aggregated factor categories by producing region/user in VAGG.',
             extension_detail='Aggregated physical accounts by producing region/user in EAGG.',
             co2=CO2_DEFINITION,
+            sector_status=dict(
+                added_sectors=sorted(set(source.metadata.get('sector_parents', {})) & set(sets['comm'])),
+                pending_sectors=sorted(set(source.metadata.get('sector_parents', {}))-set(sets['comm'])),
+                pending_sector_treatment='Activities absent from this result remain in their original parent.'),
             environmental_status=environmental.report['status'] if environmental else 'pending' if 'E' in source.metadata.get('pending_recalculations', []) else 'as_supplied',
             pending_recalculations=source.metadata.get('pending_recalculations', []),
             independent_output=True,

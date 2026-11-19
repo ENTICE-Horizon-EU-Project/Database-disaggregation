@@ -39,7 +39,15 @@ def recalculate_extensions(database, baseline, observations, *, parents=None, ge
         raise ValueError('Tolerances must be finite and nonnegative.')
     result = database if isinstance(database, FlowSource) else FlowSource(database)
     native = baseline if isinstance(baseline, FlowSource) else FlowSource(baseline)
-    parents = dict(parents if parents is not None else result.metadata.get('sector_parents', {}))
+    output = result.read('X')
+    inactive_children = []
+    if parents is None:
+        declared = result.metadata.get('sector_parents', {})
+        active = set(output.index.get_level_values(-1))
+        inactive_children = sorted(set(declared)-active)
+        parents = {child:parent for child,parent in declared.items() if child in active}
+    else:
+        parents = dict(parents)
     if not parents:
         raise ValueError('Supply the complete child-to-original-parent mapping.')
     if set(parents) & set(parents.values()):
@@ -55,7 +63,6 @@ def recalculate_extensions(database, baseline, observations, *, parents=None, ge
         original = aggregate_frame(original, geography)
         if final_demand is not None:
             final_demand = aggregate_frame(final_demand, geography)
-    output = result.read('X')
     current = result.read('E')
     if not current.columns.equals(output.index) or output.shape[1] != 1:
         raise ValueError('E columns must match the saved X axis.')
@@ -173,6 +180,7 @@ def recalculate_extensions(database, baseline, observations, *, parents=None, ge
         status='partial' if conflicts_found or (allocation['Unobserved_children'] > 0).any() else 'complete',
         missing_observations='Retained in residual parent; child zero denotes unallocated coverage.',
         baseline=native.provenance(), co2=CO2_DEFINITION,
+        inactive_declared_children=inactive_children,
         original_gtap_reconstruction=recovery,
         final_demand_extensions='Reconstructed from original GTAP records.' if final_demand is not None else 'As supplied.')
     return EnvironmentalResult(rebuilt, observed, allocation, report, final_demand)

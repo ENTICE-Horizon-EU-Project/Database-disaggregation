@@ -77,6 +77,21 @@ def test_nonzero_unrecognized_sources_fail_without_losing_mass(tmp_path):
         read_original_extensions(fixture(('Parent','Stable')),path,chunk_size=2)
 
 
+def test_partial_checkpoint_retains_failed_activities_in_the_parent(tmp_path):
+    database = fixture()
+    database._intermediate_steps_state['sector_parents']['Skipped'] = 'Parent'
+    database._intermediate_steps_state['pending_sectors'] = ['Skipped']
+    result = recalculate_extensions(database,fixture(('Parent','Stable')),observation())
+    assert result.report['inactive_declared_children'] == ['Skipped']
+    assert result.emissions.loc['CO2',('R1','Sector','Parent')] == 97.
+    directory = export_gtap(database,tmp_path/'partial',formats='csv',environmental=result)
+    import json
+    manifest = json.loads((directory/'manifest.json').read_text())
+    assert manifest['sector_status']['pending_sectors'] == ['Skipped']
+    assert manifest['sector_status']['added_sectors'] == ['Child']
+    assert 'Skipped' not in read_gtap_export(directory)['E'].columns.get_level_values(-1)
+
+
 def test_signed_source_records_are_preserved(tmp_path):
     path = write_original(tmp_path/'original')
     emissions = pd.read_csv(path/'GSDFEMI.csv')
