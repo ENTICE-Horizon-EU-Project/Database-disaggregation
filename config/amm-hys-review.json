@@ -1,0 +1,29 @@
+{
+  "format": "entice-sector-extension-review-v1",
+  "parent": "CHM",
+  "integration_scope": ["AMM"],
+  "deferred_by_user": ["HYS", "SHI"],
+  "country_aliases": {
+    "Iran": "IRN", "Turkey": "TUR", "Russia": "RUS",
+    "United Kingdom": "GBR", "United States": "USA", "Venezuela": "VEN"
+  },
+  "sectors": {
+    "AMM": {
+      "file": "Data collection/Raw data/ICCS/02 Ammonia/Inventory_Manufacture of ammonia.xlsx",
+      "name": "Manufacture of ammonia",
+      "production_column": "K",
+      "production_unit": "MUSD",
+      "recipe_rows": [6, 7, 8, 9, 10],
+      "pending_decisions": ["Resolve conflicting repeated country observations", "Map fixed and variable O&M explicitly", "Retain the reported 400 USD/t valuation as a source assumption", "Check nitrogen-content versus NH3 mass basis before adopting the workbook valuation"]
+    },
+    "HYS": {
+      "file": "Data collection/Raw data/ICCS/05 Hydrogen via steam reforming/Inventory_Manufacture of hydrogen via steam reforming.xlsx",
+      "name": "Manufacture of hydrogen via steam reforming",
+      "production_column": "J",
+      "production_unit": "t/year",
+      "recipe_rows": [6, 7, 8, 9],
+      "pending_decisions": ["Select a monetary valuation; production costs are not automatically sales prices", "Resolve the recipe basis and its nonunitary row sums", "Map CO2 costs, CAPEX and OPEX explicitly"]
+    }
+  },
+  "unresolved_catalogue_entries": ["NFC", "NFX"]
+}
