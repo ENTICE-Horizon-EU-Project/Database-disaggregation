@@ -144,3 +144,23 @@ def test_only_subprecision_single_child_output_excess_is_normalized(excess):
     assert bool(changes)==(0<excess<1e-6)
     pd.testing.assert_frame_equal(outputs,original)
     assert db.X.iloc[0,0]==capacity
+
+
+def test_unlimited_row_trade_uses_unlimited_native_gurobi_models(monkeypatch):
+    import cvxpy as cp
+    import math
+    calls=[]
+    original=cp.Problem.solve
+    def checked(problem,*args,**kwargs):
+        assert 'TimeLimit' not in kwargs
+        result=original(problem,*args,**kwargs)
+        native=problem.solver_stats.extra_stats
+        assert math.isinf(native.Params.TimeLimit)
+        calls.append(problem.status)
+        return result
+    monkeypatch.setattr(cp.Problem,'solve',checked)
+    result,report=fit_row_trade([4.,8.],[0.,0.],[0.,6.,6.],[0.,6.,6.],
+        np.zeros((2,2)),[[1.,1.],[.1,.1]],0,solver='GUROBI',time_limit=None)
+    assert len(calls)==2  # feasibility probe and projection
+    assert report['solver']=='GUROBI'
+    assert result[:,1].sum()==pytest.approx(8.,abs=1e-6)

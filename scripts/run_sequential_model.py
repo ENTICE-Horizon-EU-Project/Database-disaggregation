@@ -67,6 +67,17 @@ def execution_plan(workbook, existing, *, completed=(), sectors=None):
     return full, selected_plan(dict(pending), sectors), parents
 
 
+def copy_baseline_flows(source, destination):
+    """Copy only reloadable inputs, excluding historical replay archives."""
+    source, destination = Path(source), Path(destination)
+    if not (source/'flows').is_dir():
+        raise ValueError('The source baseline must contain flows.')
+    destination.mkdir()
+    shutil.copytree(source/'flows', destination/'flows')
+    if (source/'metadata.json').is_file():
+        shutil.copy2(source/'metadata.json', destination/'metadata.json')
+
+
 def archive_solver_cache(stage, destination):
     """Losslessly archive generated CSV/SQLite caches after an attempt finishes.
 
@@ -120,6 +131,7 @@ def main():
     parser.add_argument('--policy', type=Path, required=True)
     parser.add_argument('--solver', default='GUROBI', choices=['GUROBI'])
     parser.add_argument('--sectors', nargs='+', help='Optional complete groups for a bounded pilot.')
+    parser.add_argument('--no-time-limit', action='store_true', help='Remove model and row-trade solver time limits.')
     parser.add_argument('--keep-solver-cache', action='store_true')
     parser.add_argument('--save-native-models', action='store_true', help='Retain each native Gurobi model and log for diagnosis.')
     args = parser.parse_args()
@@ -146,13 +158,15 @@ def main():
     root.mkdir(parents=True, exist_ok=False)
     options = json.loads(args.options.read_text())
     solver_options = json.loads(args.solver_options.read_text())
+    if args.no_time_limit:
+        solver_options.pop('TimeLimit', None)
     if options.get('accounting') != 'inherit' or options.get('intermediate_prior_policy') != 'conservative':
         parser.error('This build requires inherited accounting and conservative family priors.')
     baseline_hashes = fingerprints(source if args.resume else baseline_directory)
     workbook_hash = hashlib.sha256(workbook_path.read_bytes()).hexdigest()
     prepared = root/'prepared'
     prepared.mkdir()
-    shutil.copytree(baseline_directory, prepared/'baseline')
+    copy_baseline_flows(baseline_directory, prepared/'baseline')
     shutil.copy2(workbook_path, prepared/'add_sectors.xlsx')
     if args.resume:
         shutil.copy2(source/'state.json', prepared/'source-state.json')
@@ -194,6 +208,7 @@ def main():
                     planned_children=sum(len(s) for _,s in schedule),
                     schedule=[dict(step=n, sectors=s) for n,s in schedule], attempts=[],
                     split_model_options=options, solver=args.solver, solver_options=solver_options,
+                    time_limit_policy='unlimited' if args.no_time_limit else 'configured',
                     runtime=runtime, code=code, accepted_sectors=initial_completed.copy(),
                     accepted_this_run=[], failed_sectors=[], last_checkpoint=str(source) if args.resume else None)
     progress_path = root/'sequential-run.json'
@@ -214,6 +229,8 @@ def main():
             affected_parents = {parents[s] for s in children}
             siblings = sorted(s for s,p in parents.items() if p in affected_parents and s not in existing)
             kwargs = dict(database=db, workbook_payload=workbook)
+            if args.no_time_limit:
+                kwargs['row_time_limit'] = None
             if last_checkpoint is None:
                 kwargs['prepared'] = prepared
             try:

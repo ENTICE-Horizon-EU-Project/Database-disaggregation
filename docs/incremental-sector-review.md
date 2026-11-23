@@ -117,3 +117,22 @@ checkpoint-integrity check. No solver, missing-output fill, production-input
 preparation or shared publication is called. The independent unit tests in
 `tests/test_extension_review.py` cover duplicate handling, missing coverage,
 country aliases, unresolved countries and monetary conversion.
+
+## Unlimited restart after the explicit stop
+
+The owner authorised restarting both HYS and AMM without time limits. The
+restart removes the Gurobi `TimeLimit` parameter entirely and passes
+`--wall-limit-seconds 0` to the resource monitor. Zero explicitly disables its
+elapsed-time stop; the existing memory and free-disk guards remain enabled.
+`--no-time-limit` also removes the separate Gurobi row-trade reconciliation
+limits. The model feasibility precheck remains disabled as in the accepted
+checkpoint; its unused timeout does not participate in this run.
+The model definition, input assumptions, solver method, numerical settings and
+HYS-then-AMM order are unchanged. The restart uses a persistent repository
+worktree and build directory, since the previous temporary run directory no
+longer exists. Accepted historical matrices and all completed fingerprints
+remain the starting point; no time-limited candidate is treated as accepted.
+
+Resumed baseline copies contain only `flows/` and `metadata.json`. Published
+replay archives stay in their original location rather than being recursively
+duplicated as baseline inputs.

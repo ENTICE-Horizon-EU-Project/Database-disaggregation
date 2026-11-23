@@ -10,7 +10,7 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1]/'scripts'
 sys.path.insert(0, str(SCRIPTS))
-from run_sequential_model import archive_solver_cache, front_plan, selected_plan
+from run_sequential_model import archive_solver_cache, front_plan, selected_plan, copy_baseline_flows
 import reconcile_checkpoint_trade as reconciliation
 
 
@@ -91,3 +91,17 @@ def test_resume_schedules_pending_children_but_preserves_the_complete_plan():
     reordered=front_plan(full,"Step C")
     pending,_=validate_plan(replace(workbook,intermediate_steps=reordered),["Parent","A"],completed=["A"])
     assert pending==[("Step C",["C"]),("Step B",["B"])]
+
+
+def test_baseline_copy_retains_matrix_bytes_without_duplicate_replay_archives(tmp_path):
+    source=tmp_path/'published';source.mkdir()
+    (source/'flows').mkdir();(source/'flows/Z.parquet').write_bytes(b'exact-matrix')
+    (source/'metadata.json').write_text('{"source":"original"}')
+    (source/'reproducibility').mkdir()
+    (source/'reproducibility/large-archive.zip').write_bytes(b'not-a-model-input')
+    destination=tmp_path/'copied'
+    copy_baseline_flows(source,destination)
+    assert (destination/'flows/Z.parquet').read_bytes()==b'exact-matrix'
+    assert (destination/'metadata.json').read_bytes()==(source/'metadata.json').read_bytes()
+    assert not (destination/'reproducibility').exists()
+    assert (source/'reproducibility/large-archive.zip').is_file()

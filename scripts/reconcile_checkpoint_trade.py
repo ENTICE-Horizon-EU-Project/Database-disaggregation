@@ -71,7 +71,7 @@ def normalize_zero_parent_outputs(database, outputs, parents, *, tolerance=ATOL)
 
 
 def reconcile(checkpoint, workbook, sectors, output, trade_audit, policy, *, prepared=None,
-              database=None, workbook_payload=None):
+              database=None, workbook_payload=None, row_time_limit=120.):
     if (checkpoint is None) == (prepared is None):
         raise ValueError('Select exactly one checkpoint or prepared baseline.')
     source = Path(checkpoint or prepared).resolve()
@@ -148,7 +148,7 @@ def reconcile(checkpoint, workbook, sectors, output, trade_audit, policy, *, pre
             # absent routes are zero references, allowed to change in the fit.
             try:
                 fitted,record=fit_row_trade(positive,negative,row_targets,xs,prior,weights,
-                                           regions.index(origin),observed=np.ones_like(prior,dtype=bool),solver='GUROBI')
+                                           regions.index(origin),observed=np.ones_like(prior,dtype=bool),solver='GUROBI',time_limit=row_time_limit)
             except RuntimeError as exc:
                 # Retain one exact, small reproducible failing row problem.
                 np.savez_compressed(output/'row_trade_failure.npz', positive=positive, negative=negative,
@@ -205,7 +205,7 @@ def reconcile(checkpoint, workbook, sectors, output, trade_audit, policy, *, pre
                 baseline_unchanged=True,other_sectors_trade_unchanged=True,
                 only_changed_zip_members=changed_members,all_other_workbook_members_byte_identical=True,
                 source_trade_audit=str(Path(trade_audit).resolve()),source_policy=str(Path(policy).resolve()),
-                source_weights=source_weights,solver='GUROBI',fallback=False,
+                source_weights=source_weights,solver='GUROBI',fallback=False,row_time_limit_seconds=row_time_limit,
                 analytic_unique_rows=sum(g.get('solver')=='analytical_unique_row' for g in records),
                 objective='Existing weighted squared trade deviations divided by max(prior, 1% route capacity, 1 USD); this is input reconciliation, not the MRIO KL objective.',
                 dense_foreign_target_count=expected,explicit_zero_targets=sum(r['explicit_zero_target']for r in changes),

@@ -4,6 +4,7 @@ import ctypes
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -39,14 +40,15 @@ def main():
     parser.add_argument('--footprint-limit-gib', type=float, default=10.)
     parser.add_argument('--rss-limit-gib', type=float, default=10.)
     parser.add_argument('--disk-reserve-gib', type=float, default=8.)
-    parser.add_argument('--wall-limit-seconds', type=float, default=2400.)
+    parser.add_argument('--wall-limit-seconds', type=float, default=2400.,
+                        help='Maximum elapsed seconds; use 0 for no time limit.')
     parser.add_argument('--sample-seconds', type=float, default=.5)
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
-    if not command or min(args.footprint_limit_gib, args.rss_limit_gib,
-                          args.wall_limit_seconds, args.sample_seconds) <= 0:
-        parser.error('A command and positive limits are required.')
+    if (not command or min(args.footprint_limit_gib, args.rss_limit_gib, args.sample_seconds) <= 0
+            or not math.isfinite(args.wall_limit_seconds) or args.wall_limit_seconds < 0):
+        parser.error('A command, positive resource limits and a nonnegative wall limit are required; 0 disables the time limit.')
     args.record.parent.mkdir(parents=True, exist_ok=True)
     args.log.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
@@ -55,7 +57,7 @@ def main():
         driver_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         footprint_measure='Sum of proc_pid_rusage ri_phys_footprint for owned process tree on macOS; RSS on other platforms.',
         footprint_limit_gib=args.footprint_limit_gib, rss_limit_gib=args.rss_limit_gib,
-        wall_limit_seconds=args.wall_limit_seconds, disk_reserve_gib=args.disk_reserve_gib,
+        wall_limit_seconds=args.wall_limit_seconds or None, disk_reserve_gib=args.disk_reserve_gib,
         peak_footprint_bytes=0, peak_rss_bytes=0, min_free_disk_bytes=shutil.disk_usage(args.record.parent).free)
     def save():
         record['wall_seconds'] = time.monotonic() - started
@@ -94,7 +96,7 @@ def main():
                 reason = 'rss_limit'
             elif free_disk < args.disk_reserve_gib * 1024**3:
                 reason = 'free_disk_limit'
-            elif elapsed > args.wall_limit_seconds:
+            elif args.wall_limit_seconds > 0 and elapsed > args.wall_limit_seconds:
                 reason = 'wall_time_limit'
             samples.write(json.dumps(dict(seconds=elapsed, rss=rss, footprint=footprint, free_disk=free_disk)) + '\n')
             samples.flush()

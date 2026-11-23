@@ -7,7 +7,7 @@ subsequent MARIO solve. It is deliberately separate from default ingestion.
 import numpy as np
 
 
-def fit_row_trade(positive, negative, row_targets, outputs, priors, weights, origin, *, observed=None, scale=None, solver=None):
+def fit_row_trade(positive, negative, row_targets, outputs, priors, weights, origin, *, observed=None, scale=None, solver=None, time_limit=120.):
     """Fit one parent/origin family, including its residual parent row.
 
     Arrays positive/negative have one entry per destination. The first row of
@@ -105,8 +105,12 @@ def fit_row_trade(positive, negative, row_targets, outputs, priors, weights, ori
             rhs.append(candidate_priors[i-1,j]/scale); k += 1
     if solver not in (None, 'GUROBI'):
         raise ValueError('Explicit row-trade solver must be GUROBI; None retains the legacy open solver policy.')
-    gurobi_options = dict(Threads=2, TimeLimit=120., FeasibilityTol=1e-9,
+    if time_limit is not None and (not np.isfinite(time_limit) or time_limit <= 0):
+        raise ValueError('Row-trade time limit must be positive or None for unlimited.')
+    gurobi_options = dict(Threads=2, FeasibilityTol=1e-9,
                           OptimalityTol=1e-9, BarConvTol=1e-12, NumericFocus=3, reoptimize=True)
+    if time_limit is not None:
+        gurobi_options['TimeLimit'] = float(time_limit)
     if solver == 'GUROBI':
         point = cp.Variable(2*count, nonneg=True)
         probe_problem = cp.Problem(cp.Minimize(0.), [eq.tocsr() @ point == np.asarray(rhs)])
