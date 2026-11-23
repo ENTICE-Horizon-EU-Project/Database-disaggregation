@@ -200,7 +200,8 @@ def read_cost_profiles(path, code, native, geography, existing, historical_paren
         book.close()
 
 
-def prepare_additional(root, data_root, baseline_run, sector_rules, *, matching, geography_file, rebuild_sectors=()):
+def prepare_additional(root, data_root, baseline_run, sector_rules, *, matching, geography_file,
+                       rebuild_sectors=(), source_factory=Sources, profile_reader=read_cost_profiles):
     from mario.ops.add_sector_steps import load_checkpoint, _digest
     from mario.ops.add_sector_workbook import load_add_sector_workbook_input, merge_add_sector_workbooks
     from mario.ops.add_sector_steps import write_workbook_payload
@@ -238,7 +239,7 @@ def prepare_additional(root, data_root, baseline_run, sector_rules, *, matching,
                          for s,rule in sector_rules.items()}
     for s,rule in policy['sectors'].items():
         rule['output_source']['kind'] = 'template'
-    sources = Sources({'partner_templates': data_root/'Data collection/Final', 'purdue_trade': None},
+    sources = source_factory({'partner_templates': data_root/'Data collection/Final', 'purdue_trade': None},
                       Registry.load(), native, policy, audit)
     sources = CountryComponentSources(sources, {s:r.get('country_components',{}) for s,r in sector_rules.items()}, audit)
     parents = {s: v['declared_parent'] for s,v in policy['sectors'].items()}
@@ -252,7 +253,7 @@ def prepare_additional(root, data_root, baseline_run, sector_rules, *, matching,
     for sector, rule in sector_rules.items():
         local_rule = {**rule, 'matching': matching,
                       'new_sector_names': {s:r['name'] for s,r in sector_rules.items()}}
-        profiles, membership, groups, factors = read_cost_profiles(
+        profiles, membership, groups, factors = profile_reader(
             data_root/'Data collection/Final'/rule['output_source']['file'], sector, native, geography,
             set(database.get_index('Sector')), source_state['sector_parents'], local_rule, audit)
         selected = {r:select_profile(r, profiles, membership) for r in native.regions}
@@ -328,6 +329,6 @@ def prepare_additional(root, data_root, baseline_run, sector_rules, *, matching,
     (baseline/'state.json').write_text(json.dumps(state,indent=2,allow_nan=False))
     (root/'model-options.json').write_text(json.dumps(options,indent=2))
     (root/'baseline-provenance.json').write_text(json.dumps(provenance,indent=2))
-    audit.finish(dict(status='prepared',sectors=list(sector_rules),regions=13,baseline_provenance=provenance))
+    audit.finish(dict(status='prepared',sectors=list(sector_rules),regions=len(geography.regions),baseline_provenance=provenance))
     audit.close()
     return root

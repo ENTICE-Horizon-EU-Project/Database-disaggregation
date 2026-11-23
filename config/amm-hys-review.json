@@ -1,8 +1,10 @@
 {
   "format": "entice-sector-extension-review-v1",
   "parent": "CHM",
-  "integration_scope": ["AMM"],
-  "deferred_by_user": ["HYS", "SHI"],
+  "integration_scope": ["HYS", "AMM"],
+  "deferred_by_user": ["SHI"],
+  "selected_HYS_monetary_source": "Data collection/Final/Inventory_Manufacture of hydrogen via steam reforming.xlsx: Total production K9:K37; owner-selected equal HYE/HYS unit-value proxy, 2023 MUSD",
+  "execution_policy": "Continue the accepted precursor of the current 68-activity database; preserve completed fingerprints and current allocations; reconcile conflicting AMM estimates as soft observations; cap new outputs jointly to residual CHM capacity. No reopening of completed chemical sectors.",
   "country_aliases": {
     "Iran": "IRN", "Turkey": "TUR", "Russia": "RUS",
     "United Kingdom": "GBR", "United States": "USA", "Venezuela": "VEN"

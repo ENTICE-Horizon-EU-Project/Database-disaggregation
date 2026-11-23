@@ -1,10 +1,49 @@
 # Incremental AMM/HYS source review
 
-The review prepares source and capacity evidence without constructing or solving
-an MRIO model. The active 68-activity collection, saved databases, GDX files and
-source workbooks remain unchanged. HYS and SHI are deferred by the user; AMM is
-the remaining integration candidate. Diagnostic HYS scenarios are retained as
-hypothetical comparisons, not selected prices or production targets.
+The initial review prepared source and capacity evidence without constructing
+or solving an MRIO model. The owner subsequently selected a monetary HYS proxy
+and authorised an incremental HYS/AMM run. SHI remains deferred. The original
+68-activity database remains unchanged. The historical 1.8/2.13 USD/kg HYS
+diagnostics below are comparisons, not the valuation selected for this run.
+
+## Authorised incremental preparation
+
+`scripts/prepare_amm_hys.py` reads HYS MUSD from the Final inventory and AMM MUSD
+from the completed `Raw data/ICCS/02 Ammonia` workbook. HYS transfers the HYE
+unit-value proxy of 8,673.9 USD/t onto a rounded 62 Mt natural-gas-hydrogen
+benchmark, then distributes the resulting 537,781.8 MUSD over the 29 reported
+country weights. Unlisted countries receive no scenario allocation; their
+missing values are not measured zeros. No further missing-country imputation
+is added to that already distributed global HYS budget.
+
+AMM conflicting country estimates are retained individually as inclusive soft
+observations, with equal reliability split within each duplicate group, for
+the existing geographic fit. They are never summed or silently selected.
+The reported 400 USD/t monetary series is used as supplied; the unresolved
+nitrogen/NH3 source-basis caveat remains explicit.
+
+Cost components are interpreted as USD/USD shares. Natural gas maps to GAS,
+electricity to ELE, variable O&M to business services OBS, capital/CAPEX to
+Capital, fixed O&M/OPEX to Labor, and CO2 costs to Tax. These are modelling
+assumptions, not observed component decompositions. All 26 HYS country columns
+are read, including the adjacent columns after Denmark. The existing profile
+projection resolves small nonunitary sums. Missing recipes use the existing
+same-child donor rule. No emissions quantities are inferred from CO2 costs.
+
+The standard joint residual-output cap retains completed sector allocations.
+For this preparation, UBM AMM falls from approximately 691.85 MUSD to numerical
+zero. In RUS, both new activities receive a factor of about 0.835094, reducing
+HYS from 47,080.51 to 39,316.66 MUSD and AMM from 6,543.60 to 5,464.52 MUSD.
+The resulting global scenario targets are approximately 530,017.95 MUSD HYS
+and 87,833.68 MUSD AMM. Source workbook observations remain unchanged.
+
+The two new profiles and their targets are appended to the exact historical
+execution workbook. Original cell payloads are restored after serialization,
+and all 69 historical input fingerprints must remain exact before resuming.
+The solver uses the accepted checkpoint's mathematical definition and options.
+New results must retain the existing NCM-to-NMC consolidation and final account
+activation when producing a canonical release; the historical 69 accounts are
+not reported as 69 distinct activities.
 
 ## Source versions checked on 23 November 2026
 
