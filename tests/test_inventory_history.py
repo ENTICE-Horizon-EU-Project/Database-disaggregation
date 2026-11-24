@@ -223,3 +223,17 @@ def test_historical_read_cache_keeps_changed_numeric_trade_targets(tmp_path):
     assemble_inventory_history(checkpoint_history(third_step), destination)
     trades = pd.read_excel(destination, sheet_name='Trades')
     assert trades.set_index('Sector_from').Quantity.to_dict() == {'A': 2., 'B': 7., 'C': 9.}
+
+
+def test_flat_publication_traces_its_checksum_matched_original_history(tmp_path):
+    from database_disaggregation.core.shared_runs import publish_trial
+    root=tmp_path/'trial-root';root.mkdir()
+    trial,step=make_trial(root,payload(),active=['A'],completed=['A'],index=1)
+    result=publish_trial(trial,inventory_root=tmp_path/'Inventories',database_root=tmp_path/'Database')
+    published=Path(result['database'])
+    assert [item.checkpoint for item in checkpoint_history(published)]==[step]
+    state=json.loads((published/'state.json').read_text())
+    state['files']['flows/X.parquet']='mismatched-recorded-original'
+    (published/'state.json').write_text(json.dumps(state))
+    with pytest.raises(ValueError,match='flow identity'):
+        checkpoint_history(published)

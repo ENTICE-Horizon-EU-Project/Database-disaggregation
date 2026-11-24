@@ -46,6 +46,15 @@ class InventoryStage:
     state: dict
 
 
+def _history_state(path):
+    state = json.loads(Path(path).read_text())
+    # History assembly needs stage identities, file hashes and matrix locations,
+    # not the cumulatively growing numerical profile caches of every old solve.
+    for key in ('canonical_inventories','model_history','refinement_prior_cells'):
+        state.pop(key,None)
+    return state
+
+
 def checkpoint_history(checkpoint, *, _seen=None):
     """Follow published relative links or a local controlled trial's checkpoints.
 
@@ -57,7 +66,7 @@ def checkpoint_history(checkpoint, *, _seen=None):
     if checkpoint in seen:
         raise ValueError('Cycle in inventory checkpoint history.')
     seen.add(checkpoint)
-    state = json.loads((checkpoint/'state.json').read_text())
+    state = _history_state(checkpoint/'state.json')
     if (checkpoint/'run.json').is_file():
         run = json.loads((checkpoint/'run.json').read_text())
         inventory = (checkpoint/run['inventory_directory']).resolve()
@@ -65,6 +74,16 @@ def checkpoint_history(checkpoint, *, _seen=None):
         if not applied.is_file():
             applied = inventory/'add_sectors.xlsx'  # Legacy incremental publication.
         previous = run.get('source_database_directory')
+        original = Path(run['original_checkpoint']) if run.get('original_checkpoint') else None
+        if not previous and original is not None and original != checkpoint and (original/'state.json').is_file():
+            original_state = _history_state(original/'state.json')
+            if original_state['completed_sectors'] != state['completed_sectors']:
+                raise ValueError('Published checkpoint differs from its recorded original history.')
+            directory = original_state.get('database_directory','database')
+            for relative,digest in state['files'].items():
+                if original_state['files'].get(str(Path(directory)/relative)) != digest:
+                    raise ValueError('Published flow identity differs from its recorded original history.')
+            return checkpoint_history(original,_seen=seen)
         history = checkpoint_history(checkpoint/previous, _seen=seen) if previous else []
         return history + [InventoryStage(checkpoint, inventory/'source_add_sectors.xlsx', applied, state)]
     trial = checkpoint.parent.parent
@@ -75,7 +94,7 @@ def checkpoint_history(checkpoint, *, _seen=None):
     # Their authoritative history was already followed through source_checkpoint.
     inherited_index = history[-1].state['step_index'] if history else -1
     for path in sorted((trial/'checkpoints').glob('*/state.json')):
-        current = json.loads(path.read_text())
+        current = _history_state(path)
         if not inherited_index < current['step_index'] <= state['step_index']:
             continue
         completed = history[-1].state['completed_sectors'] if history else []
