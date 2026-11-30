@@ -5,6 +5,7 @@ from collections import defaultdict
 from csv import reader, writer
 from hashlib import file_digest
 from io import TextIOWrapper
+import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from zipfile import ZipFile
@@ -33,6 +34,17 @@ FACTOR_CODES = {
 
 def read_mapping(path):
     """Read the common sector codes and the 163-region donor map supplied by Purdue."""
+    if path.suffix.lower() == '.json':
+        data = json.loads(path.read_text(encoding='utf-8'))
+        industries, regions = data['industries'], data['regions']
+    else:
+        industries, regions = read_mapping_workbook(path)
+    if not industries or len(regions) != 163:
+        raise ValueError('Expected the D2.8 industry and 163-region EXIOBASE concordance.')
+    return industries, regions
+
+
+def read_mapping_workbook(path):
     workbook = load_workbook(path, read_only=True, data_only=True, keep_links=False)
     try:
         industries = {
@@ -47,8 +59,6 @@ def read_mapping(path):
         }
     finally:
         workbook.close()
-    if not industries or len(regions) != 163:
-        raise ValueError('Expected the Purdue EXIOBASE_maps.xlsx with the 163-region concordance.')
     return industries, regions
 
 
@@ -133,7 +143,7 @@ def prepare_exiobase(cache, mapping, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cache', type=Path, required=True, help='Local EXIOBASE archive directory')
-    parser.add_argument('--mapping', type=Path, required=True, help='Purdue EXIOBASE concordance workbook')
+    parser.add_argument('--mapping', type=Path, required=True, help='D2.8 EXIOBASE concordance JSON or Purdue workbook')
     parser.add_argument('--output', type=Path, required=True, help='Local coefficient CSV')
     args = parser.parse_args()
     print(prepare_exiobase(args.cache, args.mapping, args.output))

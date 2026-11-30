@@ -113,6 +113,8 @@ def main():
     source_group.add_argument('--prepared', type=Path)
     source_group.add_argument('--resume', type=Path, help='Accepted checkpoint with its exact executed source.')
     parser.add_argument('--workbook', type=Path, help='Explicit full source workbook when resuming.')
+    parser.add_argument('--use-saved-output', action='store_true',
+                        help='Use the independent baseline X.parquet from --prepared.')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--options', type=Path, required=True)
     parser.add_argument('--solver-options', type=Path, required=True)
@@ -132,6 +134,8 @@ def main():
         parser.error('Output must be separate from the immutable source preparation.')
     if args.workbook and not args.resume:
         parser.error('--workbook requires --resume.')
+    if args.use_saved_output and args.resume:
+        parser.error('--use-saved-output requires --prepared. Checkpoints carry their own output.')
     if args.resume:
         from retry_sector_after_run import checkpoint_workbook
         source_state = json.loads((source/'state.json').read_text())
@@ -174,6 +178,11 @@ def main():
             [('mario', mario), ('cvxlab', cvxlab), ('database_disaggregation', database_disaggregation)]}
     runtime = {name: version(name) for name in ('mariopy','cvxlab','cvxpy','numpy','pandas','gurobipy')}
     db = load_checkpoint(source) if args.resume else mario.parse_from_parquet(str(prepared/'baseline/flows'), table='IOT', mode='flows')
+    if args.use_saved_output:
+        output = pd.read_parquet(prepared/'baseline/flows/X.parquet')
+        if not output.index.equals(db.Z.index) or output.shape[1] != 1:
+            raise ValueError('The independent output does not match the benchmark accounts.')
+        db.set_block('X', output, scenario='baseline')
     db.read_add_sectors_excel(prepared/'add_sectors.xlsx', read_inventories=True, split=True)
     workbook = db.add_sectors_workbook
     initial_completed = list(source_state.get('completed_sectors', []))

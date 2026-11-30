@@ -1,0 +1,18 @@
+{
+  "model": "Split_sectors_MRIO_quadratic",
+  "accounting": "inherit",
+  "value_added_loss": "quadratic",
+  "flow_loss": "quadratic",
+  "final_demand_weight": 0.1,
+  "supply_weight": 1.0,
+  "complete_intermediate_priors": true,
+  "check_feasibility": false,
+  "feasibility_solver": "GUROBI",
+  "scale": 1000.0,
+  "compact_constraints": true,
+  "defer_satellite_recalculation": true,
+  "require_finite_objective": true,
+  "prior_zero_tolerance": null,
+  "solution_cleanup": null,
+  "intermediate_prior_policy": "conservative"
+}
