@@ -49,6 +49,21 @@ def observation(quantity=2.):
                              Unit='M ton',Kind='total',Source='direct process measurement')])
 
 
+def test_gdx_round_trip_uses_manifest_filename(tmp_path):
+    pytest.importorskip('gams.transfer')
+    database = fixture()
+    exported = export_gtap(database, tmp_path/'exchange', formats='gdx')
+    filename = 'database_20251119_61reg-128sec.gdx'
+    (exported/'database.gdx').rename(exported/filename)
+    manifest_path = exported/'manifest.json'
+    manifest = json.loads(manifest_path.read_text())
+    manifest['files'][filename] = manifest['files'].pop('database.gdx')
+    manifest_path.write_text(json.dumps(manifest))
+    for name, frame in read_gtap_export(exported, input_format='gdx').items():
+        pd.testing.assert_frame_equal(frame, database.resolve(name),
+                                      check_dtype=False, check_exact=True)
+
+
 def test_extensions_rebuild_from_original_budget_and_are_idempotent(tmp_path):
     baseline = fixture(('Parent','Stable'))
     database = fixture()

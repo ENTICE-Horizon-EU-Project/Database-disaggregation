@@ -208,7 +208,11 @@ def read_gtap_export(directory, *, input_format='csv'):
     container = None
     if input_format == 'gdx':
         import gams.transfer as gt
-        container = gt.Container(directory/'database.gdx')
+        gdx_files = [relative for relative in manifest['files']
+                     if Path(relative).suffix.lower() == '.gdx']
+        if len(gdx_files) != 1:
+            raise ValueError('The export manifest must identify exactly one GDX file.')
+        container = gt.Container(directory/gdx_files[0])
     matrices = {}
     for name, axes in manifest['axes'].items():
         index = pd.MultiIndex.from_tuples(axes['index'], names=axes['index_names']) if len(axes['index_names']) > 1 else pd.Index(axes['index'], name=axes['index_names'][0])

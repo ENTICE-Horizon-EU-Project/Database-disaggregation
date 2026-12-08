@@ -5,6 +5,8 @@ export or a sequential checkpoint. It writes a new directory with CSV tables,
 `database.gdx`, sets, units, source hashes and an exchange manifest. Saved
 independent output X, signed monetary flows and final-demand accounts survive
 the exchange. This stage can run after assembly or directly on a saved result.
+The GDX can be renamed for delivery by updating its entry in `manifest.json`
+alongside the file. The reader locates the GDX through that manifest entry.
 
 ```python
 from database_disaggregation import workflow

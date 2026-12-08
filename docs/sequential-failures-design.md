@@ -24,6 +24,11 @@ La definizione economica `MCU -> OXT` viene dagli inventari e dalle corrisponden
 
 La pipeline avvia e monitora l'esecuzione, ma non deve contenere una seconda implementazione concorrente della sequenza e del rollback.
 
+Per il recupero dei cinque arresti numerici al preflight dalla run con 52 nuovi
+settori, vedere [le impostazioni della ripresa](resume52-prefeasibility.md).
+Il profilo dedicato evita il veto LP preliminare e conserva la formulazione e
+l'accettazione del problema principale. Nessun rilancio è stato avviato.
+
 ## CVXLab
 
 Nessuna modifica per questo comportamento: CVXLab continua a costruire e risolvere il singolo problema ricevuto da MARIO. I test eseguiti dimostrano fallimento del primo settore e successo del successivo, conservazione esatta dello stato al fallimento, proiezione verso il parent, ripresa e un numero finito di tentativi. Per questa modifica non è necessario cambiare la funzione obiettivo.
