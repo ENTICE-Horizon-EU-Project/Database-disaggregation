@@ -233,6 +233,30 @@ The saved result carries `sector-names.json`; baseline labels, original inputs,
 sector codes and numerical matrices remain unchanged. An explicitly supplied older policy
 without `sector_identities` retains its original separate identities.
 
+### Pending steel-sector naming review — 23 November 2026
+
+- **SCI — rename agreed, implementation pending:** replace "Manufacture of steel
+  via BF-BOF with coke injection" with **"Manufacture of steel via BF-BOF with
+  pulverised coal injection (PCI)"**, retaining code SCI. The partner template
+  explicitly requests this correction in `General info!E5`; its recipe lists
+  coke and PCI-coal separately (`Unit process`, rows 6 and 8). SCI represents a
+  conventional BF-BOF configuration with PCI.
+- **I_S — interpretation requires review:** the baseline identifier represents
+  the broader iron-and-steel economic aggregate. After splitting SCI, SGI, SDG,
+  SDH and ISS, it denotes the unallocated remainder. **"Rest of Iron & Steel"**
+  remains the defensible residual description. "Standard BF-BOF" is a proposed
+  interpretation to assess, not an agreed sector definition: conventional
+  BF-BOF is already represented by SCI, and other unseparated steel activities
+  can remain in I_S.
+- Before assigning a specific technology to I_S, verify the production coverage
+  and boundaries of each child by region, including consistency between crude
+  steel, intermediate iron/steel products and hot-rolled output. Establish
+  mutually exclusive scopes and account for the remaining activities.
+
+These are recorded follow-up decisions. This note does not rename source files,
+change active policy/registry mappings, alter matrices, or regenerate existing
+GDX/dashboard outputs.
+
 ### Consolidating a previously saved result
 
 The 61-region model-ready result initially still contained both historical
