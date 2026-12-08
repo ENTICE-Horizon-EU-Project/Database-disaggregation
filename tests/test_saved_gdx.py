@@ -31,7 +31,7 @@ def test_saved_gdx_roundtrip_preserves_signed_tiny_flows_and_pending_satellites(
     update_hash(root,'units')
     before=fingerprints(root)
     output=tmp_path/'saved.gdx'
-    result=export_saved_gdx(root,output)
+    result=export_saved_gdx(root,output,schema='mario')
     assert all(s['roundtrip_exact'] for s in result['symbols'].values())
     assert result['source_sha256']==before==fingerprints(root)
     assert result['added_sectors']==1
@@ -46,4 +46,4 @@ def test_saved_gdx_roundtrip_preserves_signed_tiny_flows_and_pending_satellites(
     assert loaded['V'].toDense().min()<0
     assert loaded['satellite_unit'].toList()==[('CO2','kt')]
     with pytest.raises(FileExistsError):
-        export_saved_gdx(root,output)
+        export_saved_gdx(root,output,schema='mario')

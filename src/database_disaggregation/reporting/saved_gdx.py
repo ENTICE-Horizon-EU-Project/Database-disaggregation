@@ -1,4 +1,4 @@
-"""Lossless GDX export of saved monetary MRIO flows; no model or recalculation."""
+"""GTAP delivery by default, with an explicitly selected MARIO diagnostic export."""
 from datetime import datetime, timezone
 import gc
 import json
@@ -47,7 +47,7 @@ def _records(frame, domains, axis_sets):
     return pd.DataFrame(records, copy=False)
 
 
-def export_saved_gdx(database, output=None, *, system_directory=None, overwrite=False):
+def export_mario_gdx(database, output=None, *, system_directory=None, overwrite=False):
     """Export and read back every saved cell exactly before publishing the GDX.
 
     GDX uses the MARIO flow schema, not the original GTAP tax/valuation schema.
@@ -199,3 +199,17 @@ def export_saved_gdx(database, output=None, *, system_directory=None, overwrite=
         os.replace(metadata,sidecar)
     print(json.dumps({k:report[k] for k in ['output','output_sha256','dimensions','added_sectors','source_flows_unchanged']},indent=2),flush=True)
     return report
+
+
+def export_saved_gdx(database, output=None, *, schema='gtap', system_directory=None,
+                     overwrite=False, **options):
+    """Use the agreed GTAP schema by default; MARIO requires explicit selection."""
+    if schema == 'gtap':
+        from database_disaggregation.reporting.gtap_gdx import export_saved_gtap_gdx
+        return export_saved_gtap_gdx(database, output, system_directory=system_directory,
+                                     overwrite=overwrite, **options)
+    if schema == 'mario':
+        if options:
+            raise TypeError('Environmental reconstruction options require schema=gtap.')
+        return export_mario_gdx(database, output, system_directory=system_directory, overwrite=overwrite)
+    raise ValueError('schema must be gtap or mario.')

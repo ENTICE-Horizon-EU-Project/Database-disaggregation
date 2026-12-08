@@ -12,9 +12,13 @@ import tempfile
 
 from database_disaggregation.core.disaggregation import prepare_inputs
 from database_disaggregation.reconciliation.model_inputs import prepare_model_inputs
+from database_disaggregation.environment import recalculate_extensions
+from database_disaggregation.export.gtap import export_gtap
+from database_disaggregation.export.flows import FlowSource
 
 __all__ = ['prepare_inputs', 'prepare_model_inputs', 'build_model', 'solve_model',
-           'assemble_database', 'export_database', 'load_database', 'build_dashboard', 'run']
+           'assemble_database', 'recalculate_extensions', 'export_database', 'export_gtap',
+           'load_database', 'build_dashboard', 'run']
 
 
 def _workbook(path):
@@ -51,7 +55,8 @@ def _digest(path):
         return digest.hexdigest()
 
 
-def export_database(database, directory, *, inputs=None, notes=None):
+def export_database(database, directory, *, inputs=None, notes=None, gtap_formats=None,
+                    environmental=None):
     """Save a new run directory atomically; existing runs are never overwritten.
 
     Store baseline flows (including independent X), optional input workbook,
@@ -59,6 +64,8 @@ def export_database(database, directory, *, inputs=None, notes=None):
     not a sequential checkpoint: it does not invent completed-step history.
     Use ``load_database`` to retain independent X on reload. An optional
     Intermediate steps plan in the workbook is recorded, not executed.
+    Supply gtap_formats=('csv','gdx') to include the GTAP exchange package.
+    An EnvironmentalResult replaces the saved E and records its allocation audit.
     """
     if database.table_type != 'IOT':
         raise ValueError('The explicit workflow currently exports IOT databases only.')
@@ -72,9 +79,25 @@ def export_database(database, directory, *, inputs=None, notes=None):
     staging = Path(tempfile.mkdtemp(prefix=f'.{directory.name}_', dir=directory.parent))
     try:
         database.to_parquet(path=staging, flows=True, coefficients=False, include_meta=True)
+        if environmental is not None:
+            if (not environmental.emissions.index.equals(database.E.index)
+                    or not environmental.emissions.columns.equals(database.E.columns)):
+                raise ValueError('Recalculated extensions do not match the exported database.')
+            environmental.emissions.to_parquet(staging/'flows/E.parquet')
+            if environmental.final_demand is not None:
+                if (not environmental.final_demand.index.equals(database.EY.index)
+                        or not environmental.final_demand.columns.equals(database.EY.columns)):
+                    raise ValueError('Reconstructed EY does not match the exported database.')
+                environmental.final_demand.to_parquet(staging/'flows/EY.parquet')
+            (staging/'environmental_report.json').write_text(json.dumps(environmental.report, indent=2, allow_nan=False)+'\n')
+            environmental.observations.to_csv(staging/'environmental_observations.csv', index=False)
+            environmental.allocation.to_csv(staging/'environmental_allocation.csv', index=False)
+        if gtap_formats is not None:
+            export_gtap(database, staging/'gtap', formats=gtap_formats, environmental=environmental)
         if workbook is not None:
             shutil.copyfile(workbook, staging/'add_sectors.xlsx')
         model_definition = getattr(database, '_last_split_model_definition', None)
+        source_metadata = FlowSource(database).metadata
         manifest = dict(
             format='entice-explicit-workflow-v1',
             created_at=datetime.now(timezone.utc).isoformat(),
@@ -83,12 +106,16 @@ def export_database(database, directory, *, inputs=None, notes=None):
             solver_status=getattr(database, '_last_split_status', None),
             model_definition=model_definition,
             split_model_options=getattr(database, '_last_split_model_options', None),
-            pending_recalculations=(['E'] if (getattr(database, '_last_split_model_options', None) or {}).get('defer_satellite_recalculation') else []),
+            pending_recalculations=source_metadata.get('pending_recalculations', []),
+            sector_parents=source_metadata.get('sector_parents', {}),
+            environmental_status=environmental.report['status'] if environmental else None,
             independent_output=True, notes=notes,
             workbook='add_sectors.xlsx' if workbook is not None else None,
             files={str(p.relative_to(staging)): _digest(p)
                    for p in sorted(staging.rglob('*')) if p.is_file()},
         )
+        if environmental is not None:
+            manifest['pending_recalculations'] = ['E'] if environmental.report['status'] == 'partial' else []
         (staging/'run.json').write_text(json.dumps(manifest, indent=2, allow_nan=False)+'\n')
         staging.rename(directory)
     except Exception:
@@ -120,13 +147,14 @@ def load_database(directory):
         raise ValueError('Invalid independent output in exported run.')
     database.reset_to_flows('baseline')
     database.matrices['baseline']['X'] = output
-    if (database.get_index('Region') != manifest['regions']
-            or database.get_index('Sector') != manifest['sectors']):
+    if (sorted(database.get_index('Region')) != sorted(manifest['regions'])
+            or sorted(database.get_index('Sector')) != sorted(manifest['sectors'])):
         raise ValueError('Exported database differs from its recorded regions/sectors.')
     database._last_split_solver = manifest.get('solver')
     database._last_split_status = manifest.get('solver_status')
     database._last_split_model_definition = manifest.get('model_definition')
     database._last_split_model_options = manifest.get('split_model_options')
+    database._export_manifest = manifest
     return database
 
 
@@ -159,7 +187,8 @@ def build_dashboard(database_or_run, path, *, inputs=None, checks=None, **option
 
 
 def run(database, inputs, *, directory, solver=None, solver_parameters=None,
-        model_options=None, dashboard=True):
+        model_options=None, dashboard=True, gtap_formats=None,
+        environmental_observations=None, environmental_options=None):
     """Run the same explicit one-problem stages in a new experiment directory.
 
     ``model_options`` contains arguments to ``build_model`` (for example
@@ -172,7 +201,12 @@ def run(database, inputs, *, directory, solver=None, solver_parameters=None,
     model = build_model(database, inputs, directory=directory/'model', **(model_options or {}))
     solution = solve_model(model, solver=solver, solver_parameters=solver_parameters)
     result = assemble_database(solution)
-    exported = export_database(result, directory/'database', inputs=inputs)
+    environmental = None
+    if environmental_observations is not None:
+        environmental = recalculate_extensions(result, database, environmental_observations,
+                                                 **(environmental_options or {}))
+    exported = export_database(result, directory/'database', inputs=inputs,
+                               gtap_formats=gtap_formats, environmental=environmental)
     if dashboard:
         build_dashboard(exported, directory/'dashboard.html')
     return exported

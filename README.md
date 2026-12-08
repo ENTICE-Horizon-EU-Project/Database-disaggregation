@@ -94,6 +94,12 @@ foreign budgets; no numerical trade fitting is needed for these determined cases
 
 ### 3. Results analysis
 
+The canonical GDX delivery uses the [GTAP aggregate exchange schema](docs/gtap-export.md).
+`scripts/export_saved_gdx.py` defaults to that schema and verifies all seven
+matrices before replacing the selected file. Pending environmental accounts
+are rebuilt within the complete original physical budgets; missing child
+allocations remain in the residual parent.
+
 Save the resulting database, then compute checks and render an offline HTML
 dashboard. The dashboard includes production, deliveries between regions, cost
 structures and uses of each sector's output. It distinguishes new sectors,

@@ -13,6 +13,7 @@ dependencies = [
 
 [project.optional-dependencies]
 export = ["pandas", "pyarrow"]
+gdx = ["pandas", "numpy", "pyarrow", "gamsapi"]
 # Needed only for the QA plotting module (database_disaggregation.export.plot_d24_split).
 plots = ["pandas", "numpy", "matplotlib"]
 reconcile = ["pandas>=2.3.3", "numpy", "pyarrow", "scipy", "cvxpy"]
@@ -36,4 +37,4 @@ where = ["src"]
     "data/registry/regions.json",
     "data/registry/gtap12.json",
 ]
-"share/database-disaggregation/config" = ["config/cleaning-policy.json"]
+"share/database-disaggregation/config" = ["config/cleaning-policy.json", "config/gtap-export.json"]

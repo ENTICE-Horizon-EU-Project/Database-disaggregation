@@ -1,0 +1,10 @@
+{
+  "format": "entice-gtap-export-policy-v1",
+  "schema": "entice-gtap-aggregate-v1",
+  "baseline": "Database/D2.8/20261122 2232 - 61 regions and 69 sectors/reproducibility/original-preparation/baseline",
+  "reference_export": "Database/GTAP exports/20261119 - 61 regions and 128 sectors",
+  "geography": "Classifications/GTAP model regions/gtap-to-model-regions.csv",
+  "historical_usd_factor": 1.2239,
+  "conflicts": "retain_parent",
+  "missing_child_observations": "Retain in residual parent; child zeros denote unallocated coverage."
+}
