@@ -10,7 +10,7 @@ import platform
 
 import pandas as pd
 
-from entice_inventory.core.baseline import load_baseline
+from entice_inventory.core.baseline import copy_database, load_baseline
 from entice_inventory.core.geography import Geography
 from entice_inventory.core.paths import data_path, local_config
 from entice_inventory.core.parent_budgets import (
@@ -36,14 +36,18 @@ def _csv(path,rows,columns):
 
 def reconcile_inventories(source_dir,output_dir,*,geography=None,policy=True,baseline_path=None,
                           baseline_format=None,output_reference_dir=None,source_paths=None,
-                          selected_database=None,registry=None):
+                          selected_database=None,native_database=None,registry=None):
     """Build a new run directory; success is marked only after read-back checks.
 
     The function never rewrites source workbooks or baseline matrices. A failed
     run retains ``failure.json`` and audit records without a success manifest.
     ``source_paths`` explicitly overrides existing source roles; a None trade
     path is supported for custom policies which intentionally use parent priors.
+    ``native_database`` supplies the source-resolution MARIO IOT directly;
+    ``selected_database`` is its counterpart in the target geography.
     """
+    if native_database is not None and (baseline_path is not None or baseline_format is not None):
+        raise ValueError('Supply native_database or baseline_path/baseline_format, not both.')
     output_dir=Path(output_dir)
     if output_dir.exists():raise FileExistsError(f'Reconciliation output already exists: {output_dir}')
     policy,policy_sha=load_policy(policy)
@@ -60,13 +64,19 @@ def reconcile_inventories(source_dir,output_dir,*,geography=None,policy=True,bas
                               for name in ('add_sector_steps','add_sector_workbook')]
         integration_fingerprints={name:hashlib.sha256(path.read_bytes()).hexdigest() for name,path in integration_files}
         logger.info('Reading native baseline budgets and explicit source decisions.')
-        baseline_path=Path(baseline_path) if baseline_path is not None else data_path('baseline',required=True)
-        baseline_format=baseline_format or local_config().get('baseline_format','mario_parquet')
-        original=None if baseline_format=='mario_parquet' else load_baseline(baseline_path,baseline_format)
-        native=NativeBaseline(baseline_path,database=original,audit=audit)
+        if native_database is not None:
+            native=NativeBaseline(database=native_database,audit=audit)
+        else:
+            baseline_path=Path(baseline_path) if baseline_path is not None else data_path('baseline',required=True)
+            baseline_format=baseline_format or local_config().get('baseline_format','mario_parquet')
+            original=None if baseline_format=='mario_parquet' else load_baseline(baseline_path,baseline_format)
+            native=NativeBaseline(baseline_path,database=original,audit=audit)
         geography=geography or Geography({r:r for r in native.regions},'native')
         geography.validate(native.regions)
-        database=selected_database or load_baseline(baseline_path,baseline_format,geography=geography)
+        database=selected_database
+        if database is None:
+            database=(copy_database(native_database,geography) if native_database is not None
+                      else load_baseline(baseline_path,baseline_format,geography=geography))
         files=sorted(p for p in Path(source_dir).glob('*.xlsx') if not p.name.startswith('~$'))
         if not files:raise ValueError('No resolved native inventory files supplied.')
         references=None
@@ -139,6 +149,7 @@ def reconcile_inventories(source_dir,output_dir,*,geography=None,policy=True,bas
               'total_output','total_trade_prior','total_trade_reconciled'])
         (reports/'solvers.json').write_text(json.dumps(solver_records,indent=2))
         summary={'status':'complete','policy_id':policy['id'],'policy_sha256':policy_sha,
+                 'baseline_kind':'mario_database' if native_database is not None else 'files',
                  'geography':{'name':geography.name,'mapping':geography.mapping},
                  'registry_fingerprints':registry.fingerprints,'sectors':len(parents),
                  'code_fingerprints':code_fingerprints,

@@ -4,6 +4,17 @@ from pathlib import Path
 from entice_inventory.core.paths import data_path, local_config
 
 
+def copy_database(database, geography=None):
+    """Select a MARIO IOT in memory, preserving the caller's database."""
+    if getattr(database, 'table_type', None) != 'IOT':
+        raise ValueError('Input preparation requires a MARIO IOT Database.')
+    if geography is None:
+        return database.copy()
+    geography.validate(database.get_index('Region'))
+    return database.aggregate(None, levels='Region', region_aggregation=geography.mapping,
+                              zero_output_epsilon=None, inplace=False)
+
+
 def load_baseline(path=None, input_format=None, *, geography=None):
     import mario
 

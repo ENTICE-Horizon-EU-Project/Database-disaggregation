@@ -8,13 +8,13 @@ from io import BytesIO
 from pathlib import Path
 import tempfile
 
-from entice_inventory.core.baseline import load_baseline
+from entice_inventory.core.baseline import copy_database, load_baseline
 from entice_inventory.core.geography import Geography
 from entice_inventory.core.parent_budgets import ChildTargets, ParentBudgets, read_child_targets, require_parent_budgets
 from entice_inventory.inventory.regionalize import aggregate_inventory
 
 
-def prepare_inputs(source_dir, output_dir, *, geography=None, steps=None,
+def prepare_inputs(source_dir, output_dir, *, database=None, geography=None, steps=None,
                    intermediate_steps=False, baseline_path=None, baseline_format=None,
                    output_reference_dir=None, cleaning_policy=None, source_paths=None):
     """Prepare without solving or altering the canonical native source files.
@@ -22,7 +22,17 @@ def prepare_inputs(source_dir, output_dir, *, geography=None, steps=None,
     ``source_dir`` contains resolved MARIO/D2.4 inventories (the same boundary
     used by Camilla's regional aggregation). The original generation pipeline
     can pass its freshly exported native inventory directory here.
+
+    ``database`` accepts an already parsed MARIO IOT, at the source inventories'
+    regional resolution. Its original file format is irrelevant. ``geography``
+    aggregates a copy for the prepared workbook; the native object supplies
+    reconciliation weights. The supplied database is neither mutated nor saved.
+    ``baseline_path``/``baseline_format`` remain available for disk-based runs
+    and must not be combined with ``database``.
     """
+    if database is not None and (baseline_path is not None or baseline_format is not None):
+        raise ValueError('Supply database or baseline_path/baseline_format, not both.')
+    native_database = database
     from mario.ops.add_sector_steps import validate_plan, write_workbook_payload
     if steps is not None and (not isinstance(steps, dict) or any(
             not isinstance(name, str) or not name.strip() or not isinstance(values, list)
@@ -35,7 +45,8 @@ def prepare_inputs(source_dir, output_dir, *, geography=None, steps=None,
     files = sorted(p for p in source_dir.glob('*.xlsx') if not p.name.startswith('~$'))
     if not files:
         raise FileNotFoundError(f"No resolved inventory workbooks found in {source_dir}")
-    database = load_baseline(baseline_path, baseline_format, geography=geography)
+    database = (copy_database(native_database, geography) if native_database is not None
+                else load_baseline(baseline_path, baseline_format, geography=geography))
     if geography is None:
         geography = Geography({r: r for r in database.get_index('Region')}, 'native')
     output_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -49,7 +60,8 @@ def prepare_inputs(source_dir, output_dir, *, geography=None, steps=None,
             from entice_inventory.reconciliation import reconcile_inventories
             cleaned = reconcile_inventories(source_dir,staging/'reconciled',geography=geography,
                 policy=cleaning_policy,baseline_path=baseline_path,baseline_format=baseline_format,
-                output_reference_dir=output_reference_dir,source_paths=source_paths,selected_database=database)
+                output_reference_dir=output_reference_dir,source_paths=source_paths,selected_database=database,
+                native_database=native_database)
             inventories = cleaned/'inventories'
             reconciliation = json.loads((cleaned/'complete.json').read_text())
             inputs = json.loads((cleaned/'audit/inputs.json').read_text())
@@ -90,8 +102,10 @@ def prepare_inputs(source_dir, output_dir, *, geography=None, steps=None,
         if steps is not None:
             validate_plan(workbook, database.get_index('Sector'))
         write_workbook_payload(workbook, staging / 'add_sectors.xlsx', instance=database)
-        database.to_parquet(path=staging / 'baseline', flows=True, coefficients=False, include_meta=True)
-        manifest = {'geography': {'name': geography.name, 'mapping': geography.mapping,
+        if native_database is None:
+            database.to_parquet(path=staging / 'baseline', flows=True, coefficients=False, include_meta=True)
+        manifest = {'baseline_kind': 'mario_database' if native_database is not None else 'files',
+                    'baseline_exported': native_database is None, 'geography': {'name': geography.name, 'mapping': geography.mapping,
                                    'regions': geography.regions}, 'inventories': results,
                     'steps': steps, 'source_files': {r['source']: r['source_sha256'] for r in results},
                     'parent_budget_checks': budget_report['summary'],

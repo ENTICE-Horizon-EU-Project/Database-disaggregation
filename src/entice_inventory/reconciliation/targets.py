@@ -33,7 +33,7 @@ def resolve_parents(policy, targets, registry, native, audit):
     return parents, old
 
 
-def prepare_outputs(policy, sources, native, geography, targets, parents, old_parents, audit):
+def prepare_outputs(policy, sources, native, geography, targets, parents, old_parents, audit, *, selected_parent_budgets=None):
     legacy = {(r.Sector,r.Region):float(r.Quantity) for r in targets.output.itertuples()}
     values, confidence = {}, {}
     for sector,parent in parents.items():
@@ -127,7 +127,7 @@ def prepare_outputs(policy, sources, native, geography, targets, parents, old_pa
                     assumption=group['assumption'])
     final = {(c,g):sum(values[(c,r)] for r in native.regions if geography.mapping[r]==g)
              for c in parents for g in geography.regions}
-    budgets = native.budgets.aggregate(geography)
+    budgets = selected_parent_budgets if selected_parent_budgets is not None else native.budgets.aggregate(geography)
     children=defaultdict(list)
     for c,p in parents.items():children[p].append(c)
     for parent,codes in children.items():

@@ -15,14 +15,17 @@ function referenceRegion(){
  const choices=new Map(EXT.rows.filter(r=>r.region===region).map(r=>[r.basket,r.label]));
  const entries=[...choices].sort((a,b)=>a[0]==='all'?-1:b[0]==='all'?1:a[1].localeCompare(b[1]));
  referenceOptions('reference-basket',entries,refElement('reference-basket').value||'all');
- refElement('reference-selection').textContent=choices.size+' comparable sectors / groups in '+region+'. Availability follows sector coverage and geographic compatibility.';
+ const available=[...new Set(EXT.rows.filter(r=>r.region===region).map(r=>r.family))].sort();
+ const excluded=[...new Set((EXT.geography_exclusions||[]).filter(r=>r.target_region===region).map(r=>r.source_family))].sort();
+ refElement('reference-selection').textContent=choices.size+' comparable sectors / groups in '+region+'. Regional coverage: '+available.join(', ')+'.'+(excluded.length?' Excluded by exact geographic matching: '+excluded.join(', ')+'.':'');
  referenceBasket();
 }
 function referenceBasket(){drawReference()}
 function drawReference(){
  const rows=EXT.rows.filter(r=>r.region===refElement('reference-region').value&&r.basket===refElement('reference-basket').value);
  const row=rows[0];
- if(!row){refElement('reference-status').textContent='No compatible reference is available.';return}
+ if(!row){refElement('reference-status').textContent='No compatible reference is available.';showSectorStatus('reference-sector-types',[]);return}
+ showSectorStatus('reference-sector-types',rows.flatMap(r=>r.entice_sectors));
  const commonScope=rows.every(r=>JSON.stringify([...r.entice_sectors].sort())===JSON.stringify([...row.entice_sectors].sort()));
  const baselineName=r=>'GTAP baseline'+(r.baseline_scope==='same aggregate families'?'':' · broader parent');
  const datasets=commonScope?[['ENTICE',row.entice,'ENTICE'],[baselineName(row),row.baseline,'GTAP baseline'],...rows.map(r=>[r.family,r.reference,r.family])]:rows.flatMap(r=>[['ENTICE · '+r.family+' scope',r.entice,'ENTICE'],[baselineName(r)+' · '+r.family+' scope',r.baseline,'GTAP baseline'],[r.family,r.reference,r.family]]);
@@ -39,7 +42,7 @@ function drawReference(){
  const units='EXIOBASE and FIGARO converted from EUR using the recorded 2023 annual rate ('+EXT.currency.exiobase_EUR_to_USD+' USD/EUR); GLORIA converted from thousands to millions of USD. Currency conversion does not harmonise valuation or sector definitions.';
  refElement('reference-scope').innerHTML=rows.map(r=>{
   const source=EXT.sources.find(s=>s.family===r.family),flags=(EXT.entice_scope_warnings||[]).filter(w=>r.entice_sectors.includes(w.entice_code));
-  return '<p><b>'+escapeRef(r.family)+' · '+escapeRef(r.comparison_basis.replaceAll('_',' '))+'</b><br>'+escapeRef(r.qualification)+'</p><p><b>ENTICE:</b> '+r.entice_sectors.map(s=>escapeRef(s+' · '+(D.payload[s]?.name||s))).join('; ')+'</p><p><b>'+escapeRef(r.family)+':</b> '+r.native_names.map(escapeRef).join('; ')+'</p><p>'+escapeRef(r.baseline_scope==='same aggregate families'?'GTAP baseline: same aggregate families.':'GTAP baseline: broader original parent, shown as context.')+'</p><p><b>Representation:</b> '+escapeRef(source?.representation||'')+'</p>'+(flags.length?'<p><b>Recorded scope notes:</b> '+flags.map(w=>escapeRef(w.entice_code+' · '+w.note)).join('; ')+'</p>':'');
+  return '<p><b>'+escapeRef(r.family)+' · '+escapeRef(r.comparison_basis.replaceAll('_',' '))+'</b><br>'+escapeRef(r.qualification)+'</p><p><b>ENTICE:</b> '+r.entice_sectors.map(s=>escapeRef(s+' · '+(D.payload[s]?.name||s)+(D.payload[s]?.sector_type?' · '+D.payload[s].sector_type.label:''))).join('; ')+'</p><p><b>'+escapeRef(r.family)+':</b> '+r.native_names.map(escapeRef).join('; ')+'</p><p>'+escapeRef(r.baseline_scope==='same aggregate families'?'GTAP baseline: same aggregate families.':'GTAP baseline: broader original parent, shown as context.')+'</p><p><b>Representation:</b> '+escapeRef(source?.representation||'')+'</p>'+(flags.length?'<p><b>Recorded scope notes:</b> '+flags.map(w=>escapeRef(w.entice_code+' · '+w.note)).join('; ')+'</p>':'');
  }).join('<hr>')+'<p>'+escapeRef(units)+'</p>';
  if(!refElement('references-view').hidden){
   renderPlot('reference-input',datasets.map(([name,m,family])=>compare(name,m.input_coefficients,referenceColors[family])),layout);
@@ -58,3 +61,16 @@ function referenceView(show){
 }
 refElement('show-results').addEventListener('click',()=>referenceView(false));
 refElement('show-references').addEventListener('click',()=>referenceView(true));
+
+refElement('export-reference-comparisons').addEventListener('click',()=>{
+ const records=EXT.rows.flatMap(row=>['entice','baseline','reference'].map(dataset=>({
+  family:row.family,region:row.region,basket:row.basket,label:row.label,dataset,unit:'M USD',
+  comparison_basis:row.comparison_basis,baseline_scope:row.baseline_scope,
+  ...Object.fromEntries(Object.entries(row[dataset]).filter(([,v])=>!Array.isArray(v)))
+ })));
+ if(!records.length)return;
+ const keys=Object.keys(records[0]),q=v=>'"'+String(v??'').replaceAll('"','""')+'"';
+ const csv=[keys.map(q).join(','),...records.map(row=>keys.map(k=>q(row[k])).join(','))].join('\r\n');
+ const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'})),link=document.createElement('a');
+ link.href=url;link.download='reference-comparisons-2023.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});

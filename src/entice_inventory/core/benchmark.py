@@ -63,6 +63,20 @@ class Flows:
         for n in ('EY', 'VY'):
             if (root / 'flows' / f'{n}.parquet').is_file():
                 frames[n] = pd.read_parquet(root / 'flows' / f'{n}.parquet')
+        state_path = root / 'state.json'
+        renames = json.loads(state_path.read_text()).get('residual_index_renames', {}) if state_path.exists() else {}
+        if len(set(renames.values())) != len(renames):
+            raise ValueError('Non-invertible published sector names.')
+        inverse = {label: code for code, label in renames.items()}
+        # Only sector coordinates may be renamed; demand/factor labels stay intact.
+        for f in frames.values():
+            for attr in ('index', 'columns'):
+                axis = getattr(f, attr)
+                if isinstance(axis, pd.MultiIndex) and 'Region' in axis.names:
+                    if 'Level' in axis.names and set(axis.get_level_values('Level')) != {'Sector'}:
+                        continue
+                    tuples = [(*v[:-1], inverse.get(v[-1], v[-1])) for v in axis]
+                    setattr(f, attr, pd.MultiIndex.from_tuples(tuples, names=axis.names))
         for n, f in frames.items():
             if not np.isfinite(f.to_numpy(dtype=float)).all():
                 raise ValueError(f'{root}: non-finite values in {n}.')
@@ -315,7 +329,17 @@ def prepared_targets(final, state):
     for row in changes:
         row['final'] = float(deliveries.at[(row['origin'], row['sector']), row['destination']])
         row['adjustment'] = float(row['reconciled'] - row['prior'])
-    return checks, dict(status='checked', outputs=len(outputs), trade_routes=len(trades),
+    by_sector = {}
+    for sector in state['completed_sectors']:
+        oi=np.array([s==sector for s,r in outputs],dtype=bool)
+        ti=np.array([s==sector for s,r,d in trades],dtype=bool)
+        actual=np.concatenate([actual_x[oi],actual_t[ti]])
+        target=np.concatenate([np.array(list(outputs.values()))[oi],np.array(list(trades.values()))[ti]])
+        delta=np.abs(actual-target)
+        by_sector[sector]=dict(count=int(len(actual)),passed=int((delta<=ATOL+RTOL*np.abs(target)).sum()),
+            max_error=float(delta.max()) if len(delta) else None,
+            output_targets={r:q for (s,r),q in outputs.items() if s==sector})
+    return checks, dict(status='checked', by_sector=by_sector, outputs=len(outputs), trade_routes=len(trades),
                         expected_child_outputs=len(state['completed_sectors']) * len(x.index.get_level_values(0).unique()),
                         note='Prepared targets, after harmonisation; adherence is not independent validation.'), changes, sources
 
@@ -480,11 +504,15 @@ def write_report(report, output, *, overwrite=False):
     destinations = [output, output.with_suffix('.json'), output.with_name(output.stem + '-sectors.csv')]
     if any(p.exists() for p in destinations) and not overwrite:
         raise FileExistsError('Benchmark output exists; pass --overwrite to refresh only these report files.')
-    template_path = Path(__file__).with_name('benchmark_dashboard.html')
-    template = template_path.read_text()
-    report['provenance']['dashboard_template_sha256'] = sha256(template_path)
-    payload = json.dumps(report, allow_nan=False, separators=(',', ':')).replace('<', '\\u003c')
-    html = template.replace('__BENCHMARK_DATA__', payload)
+    from entice_inventory.reporting.saved import render_saved_dashboard
+    html = render_saved_dashboard(report,audit_stem=output.stem)
+    template_path=Path(__file__).parents[1]/'reporting/templates/dashboard.html'
+    report['provenance']['dashboard_template_sha256']=sha256(template_path)
+    report['provenance']['dashboard_style']='MARIO workshop'
+    package=Path(__file__).parents[1]
+    report['provenance']['dashboard_renderer_sha256']={name:sha256(package/name) for name in (
+        'reporting/dashboard.py','reporting/render.py','reporting/saved.py','analysis/flows.py',
+        'reporting/templates/dashboard.html','reporting/templates/comparisons.html','reporting/templates/comparisons.js')}
     output.parent.mkdir(parents=True, exist_ok=True)
     flat = [{k: v for k, v in row.items() if not isinstance(v, (list, dict))} for row in report['sectors']]
     with tempfile.TemporaryDirectory(prefix='.benchmark-', dir=output.parent) as work:

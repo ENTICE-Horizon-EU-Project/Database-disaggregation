@@ -38,6 +38,13 @@ current accepted 13-region monetary split.
 
 ## Benchmark saved MRIO results
 
+Database dashboards now use the **MARIO workshop format**: sector selection,
+production, regional deliveries, use shares and available cross-database
+comparisons. The same template serves notebook and saved-result reporting.
+Refresh all existing reports with `python scripts/refresh_dashboards.py --all
+--overwrite`; this reads saved results and needs no external SSD or model run.
+
+
 The experimental branch includes a first dashboard for the accepted **13-region,
 67-new-sector** split (143 total sectors), compared with its exact 76-sector
 baseline. It covers conservation/accounting, technology, signed V/Y, trade,
@@ -336,3 +343,7 @@ reference comparisons and standalone reports. See [the notebook API guide](docs/
 
 For unified production, cost-structure and bilateral-trade views by activity
 and region, built from the selected pipeline inputs, see [the data collection dashboard](docs/source-data-explorer.md).
+
+## Explicit workflow experiment
+
+On branch `codex/explicit-workflow`, see [the stage API](docs/explicit-workflow.md) and [the small executable notebook](examples/explicit_workflow.ipynb). Both repositories need the experimental branch; the workshop notebook remains unchanged.

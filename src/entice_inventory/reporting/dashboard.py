@@ -8,21 +8,57 @@ import pandas as pd
 from entice_inventory.analysis.flows import FD_GROUPS, final_demand_mapping, use_profile, trade_matrix
 from entice_inventory.analysis.labels import sector_labels
 
-def write_dashboard(database, output, *, checks=None, references=None, labels=None,
-                    title="Sector disaggregation results", subtitle=None):
-    """One offline HTML report; product selector updates the three result views."""
-    from plotly.offline import get_plotlyjs
+def _sector_types(products, workbook, labels):
+    """Classify the current sectors from explicit add/split workbook metadata."""
+    if workbook is None:
+        return {product: None for product in products}
+    master = pd.read_excel(workbook, sheet_name='Master',
+                           usecols=['Sector', 'Parent Sector', 'Add or Split'])[
+                               ['Sector', 'Parent Sector', 'Add or Split']].drop_duplicates()
+    parents, residuals = {}, set()
+    for sector, parent, action in master.itertuples(index=False, name=None):
+        if pd.isna(sector) or sector not in products:
+            continue
+        action = str(action).strip().casefold()
+        if action not in {'add', 'split'}:
+            raise ValueError(f'Unknown Add or Split value for {sector}: {action}')
+        if action == 'split' and pd.isna(parent):
+            raise ValueError(f'Split sector {sector} requires a Parent Sector.')
+        parents.setdefault(sector, set())
+        if pd.notna(parent):
+            parents[sector].add(parent)
+            if action == 'split':
+                residuals.add(parent)
+    labels_by_kind = {'new': 'New sector', 'residual_parent': 'Residual parent',
+                      'original': 'Original sector'}
+    result = {}
+    for product in products:
+        kind = 'residual_parent' if product in residuals else 'new' if product in parents else 'original'
+        result[product] = {'kind': kind, 'label': labels_by_kind[kind],
+            'parents': [{'code': parent, 'name': labels.get(parent, parent)}
+                        for parent in sorted(parents.get(product, ()))]}
+    return result
+
+
+def dashboard_payload(database, *, checks=None, references=None, labels=None, workbook=None,
+                      sector_metadata=None, target_profiles=None):
+    """One offline HTML report; product selector updates the three result views.
+
+    ``workbook`` is the complete MARIO add/split input workbook for this result.
+    It supplies sector status and parent metadata; no classification is guessed
+    when the workbook is omitted.
+    """
     labels = sector_labels() if labels is None else labels
     if checks is None:
         checks = pd.DataFrame(columns=['product','origin','kind','target','passed','absolute_error'])
     if references is None:
         references = {'rows': [], 'sources': [], 'input_groups': [], 'currency': {}}
-    subtitle = subtitle or f"{len(database.get_index('Region'))} regions · {len(database.get_index('Sector'))} sectors"
-
-    output = Path(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
     products = list(database.get_index("Sector"))
     regions = list(database.get_index("Region"))
+    sector_types = _sector_types(products, workbook, labels) if sector_metadata is None else sector_metadata
+    if set(sector_types) != set(products):
+        raise ValueError('Explicit sector metadata must cover the exact saved sectors.')
+    target_profiles = target_profiles or {}
     payload = {}
     for product in products:
         profile = use_profile(database, product)
@@ -32,33 +68,51 @@ def write_dashboard(database, output, *, checks=None, references=None, labels=No
         production = x.loc[mask].groupby(level="Region").sum().reindex(regions)
         subset = checks.loc[checks["product"] == product]
         targets = subset.loc[subset["kind"] == "Output"].set_index("origin")["target"]
+        recorded = target_profiles.get(product, {})
+        archived_targets = recorded.get('output_targets', {})
         payload[product] = {
-            "name": labels.get(product, product), "output": production.tolist(),
-            "output_target": [float(targets.loc[r]) if r in targets.index else None for r in regions],
+            "name": labels.get(product, product), "sector_type": sector_types[product],
+            "output": production.tolist(),
+            "output_target": [float(targets.loc[r]) if r in targets.index else archived_targets.get(r) for r in regions],
             "shares": shares.astype(object).where(shares.notna(), None).values.tolist(),
             "uses": uses.astype(object).where(uses.notna(), None).values.tolist(),
             "totals": total.tolist(), "trade": trade_matrix(database, product).values.tolist(),
-            "checks": {"count": len(subset), "passed": int(subset.passed.sum()),
+            "checks": recorded if recorded else {"count": len(subset), "passed": int(subset.passed.sum()),
                        "max_error": float(subset.absolute_error.max()) if len(subset) else None},
         }
     fd = final_demand_mapping(database)
     missing = fd.loc[~fd["Included in denominator"] & fd.Use.isin(FD_GROUPS), "Use"].tolist()
-    data = json.dumps(dict(products=products, regions=regions, uses=shares.columns.tolist(),
-                           use_names=[labels.get(item, item) for item in shares.columns],
-                           payload=payload, missing=missing, references=references), allow_nan=False).replace("</", "<\\/")
-    resource = files(__package__)
-    page = resource.joinpath('templates/dashboard.html').read_text()
-    panel = resource.joinpath('templates/comparisons.html').read_text().replace('__REFERENCE_YEAR__', html.escape(str(references.get('year', ''))))
-    script = resource.joinpath('templates/comparisons.js').read_text()
-    replacements = {'__PLOTLY__': get_plotlyjs(), '__TITLE__': html.escape(title),
-                    '__SUBTITLE__': html.escape(subtitle), '__REFERENCE_PANEL__': panel,
-                    '__REFERENCE_SCRIPT__': script, '__DATA__': data}
-    for token, name, mime in [('__ENTICE_LOGO__', 'entice.svg', 'image/svg+xml'),
-                              ('__MARIO_LOGO__', 'mario-logo.png', 'image/png')]:
-        replacements[token] = 'data:' + mime + ';base64,' + base64.b64encode(resource.joinpath('assets', name).read_bytes()).decode('ascii')
-    for token, value in replacements.items():
-        page = page.replace(token, value)
-    if not references['rows']:
-        page = page.replace('id="show-references"', 'id="show-references" hidden')
-    output.write_text(page)
+    return dict(format='entice-workshop-dashboard-v1', products=products, regions=regions,
+                uses=shares.columns.tolist(),use_names=[labels.get(item,item) for item in shares.columns],
+                payload=payload,missing=missing,references=references)
+
+
+def write_dashboard(database, output, *, checks=None, references=None, labels=None, workbook=None,
+                    title="Sector disaggregation results", subtitle=None, benchmark=None):
+    """Write the common offline workshop layout from a MARIO database."""
+    from .render import render_dashboard
+    audit_stem="benchmarking"
+    if benchmark is not None:
+        from .saved import benchmark_context
+        if isinstance(benchmark,(str,Path)):
+            report_path=Path(benchmark).resolve()
+            audit_stem=report_path.with_suffix('').as_uri()
+            benchmark=json.loads(report_path.read_text())
+        context=benchmark_context(benchmark)
+        if set(database.get_index('Region'))!=set(benchmark['dimensions']['regions']):
+            raise ValueError('Saved benchmark regions differ from the current database.')
+        if set(database.get_index('Sector'))!={row['sector'] for row in benchmark['sectors']}:
+            raise ValueError('Saved benchmark sectors differ from the current database.')
+        actual=database.X.iloc[:,0].copy()
+        actual.index=pd.MultiIndex.from_arrays([actual.index.get_level_values('Region'),
+            actual.index.get_level_values(-1)],names=['region','sector'])
+        expected=pd.DataFrame(benchmark['sectors']).set_index(['region','sector'])['output']
+        if not actual.sort_index().equals(expected.reindex(actual.index).sort_index()):
+            raise ValueError('Saved benchmark outputs differ from the current database.')
+        payload=dashboard_payload(database,**context)
+    else:
+        payload=dashboard_payload(database,checks=checks,references=references,labels=labels,workbook=workbook)
+    subtitle=subtitle or f"{len(payload['regions'])} regions · {len(payload['products'])} sectors"
+    output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
+    output.write_text(render_dashboard(payload,title=title,subtitle=subtitle,benchmark=benchmark,audit_stem=audit_stem))
     return output

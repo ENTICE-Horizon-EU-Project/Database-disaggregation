@@ -1,5 +1,6 @@
 """Native budgets and lazily read parent profiles, without materialising global Z."""
 import ast
+import hashlib
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -13,8 +14,11 @@ from .audit import file_sha256
 
 
 class NativeBaseline:
-    def __init__(self, path, *, database=None, audit=None, chunk_size=256):
-        self.path, self.database, self.audit = Path(path), database, audit
+    def __init__(self, path=None, *, database=None, audit=None, chunk_size=256):
+        if path is None and database is None:
+            raise ValueError('Supply a MARIO Database or a baseline directory.')
+        self.path = Path(path) if path is not None else None
+        self.database, self.audit = database, audit
         self._parquets = {}
         if database is not None:
             self.budgets = ParentBudgets.from_database(database)
@@ -36,7 +40,24 @@ class NativeBaseline:
             self.budgets = ParentBudgets(bilateral.sum(axis=1), bilateral, self.units['Sector']['unit'].to_dict())
         self.regions = list(self.budgets.output.index.get_level_values('Region').unique())
         self.sectors = list(self.units['Sector'].index)
-        if audit is not None:
+        if audit is not None and self.path is None:
+            matrices = ['Z', 'Y', 'V', 'X']
+            if len(self.units.get('Satellite account', [])):
+                matrices.append('E')
+            for name in matrices:
+                frame = database.resolve(name)
+                digest = hashlib.sha256()
+                digest.update(pd.util.hash_pandas_object(frame.columns).to_numpy().tobytes())
+                for start in range(0, len(frame), chunk_size):
+                    digest.update(pd.util.hash_pandas_object(frame.iloc[start:start+chunk_size],
+                                                            index=True).to_numpy().tobytes())
+                audit.record('in_memory_baseline', kind='baseline', matrix=name,
+                             shape=list(frame.shape), sha256=digest.hexdigest())
+            for kind, frame in self.units.items():
+                digest = hashlib.sha256(pd.util.hash_pandas_object(frame,index=True).to_numpy().tobytes())
+                audit.record('in_memory_baseline_units', kind='baseline', item_type=kind,
+                             sha256=digest.hexdigest())
+        if audit is not None and self.path is not None:
             for name in ('Z', 'Y', 'V', 'E', 'EY', 'VY', 'X', 'units'):
                 path = self.path/f'{name}.parquet'
                 if database is None and path.exists():
@@ -90,6 +111,8 @@ class NativeBaseline:
         rows = []
         for matrix, kind, item_level in (('Z','Sector',True), ('V','Factor of production',False),
                                          ('E','Satellite account',False)):
+            if matrix == 'E' and not len(self.units.get('Satellite account', [])):
+                continue
             if self.database is None and not (self.path/f'{matrix}.parquet').exists():
                 if matrix == 'E':
                     continue

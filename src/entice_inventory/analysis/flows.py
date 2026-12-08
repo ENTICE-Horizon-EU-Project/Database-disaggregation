@@ -10,20 +10,31 @@ FD_GROUPS = {
     "NPISH": ("NPISH", "npish", "Non-profit institutions serving households"),
 }
 
+def final_demand_groups(database):
+    """Keep familiar consumption groups and include every other native Y category."""
+    groups = dict(FD_GROUPS)
+    known = {str(a).casefold() for aliases in groups.values() for a in aliases}
+    for category in database.Y.columns.get_level_values(-1).unique():
+        if str(category).casefold() not in known:
+            groups[str(category)] = (str(category),)
+    return groups
+
+
 def final_demand_mapping(database):
     present = list(database.Y.columns.get_level_values(-1).unique())
     records = []
-    for label, aliases in FD_GROUPS.items():
+    groups = final_demand_groups(database)
+    for label, aliases in groups.items():
         matched = [name for name in present if str(name).casefold() in {a.casefold() for a in aliases}]
         records.append({"Use": label, "Source categories": ", ".join(matched) or "Not separately available",
                         "Included in denominator": bool(matched)})
     for name in present:
-        if not any(str(name).casefold() in {a.casefold() for a in aliases} for aliases in FD_GROUPS.values()):
+        if not any(str(name).casefold() in {a.casefold() for a in aliases} for aliases in groups.values()):
             records.append({"Use": str(name), "Source categories": str(name), "Included in denominator": False})
     return pd.DataFrame(records)
 
 def _selected_uses(database, product, *, final_demand=None, minimum_total=1e-6):
-    """Destination x users; all origins; selected final demand, no investment/margins.
+    """Destination x users; all origins; all native final demand by default.
 
     Missing FD groups stay NaN. Zero/negative total use is undefined, not zero.
     Signed observations are retained; no clipping or redistribution is applied.
@@ -38,7 +49,7 @@ def _selected_uses(database, product, *, final_demand=None, minimum_total=1e-6):
     z.index = pd.MultiIndex.from_arrays([row_region, row_item], names=["Destination", "Use"])
     uses = z.groupby(level=[0, 1]).sum().unstack("Use").reindex(index=regions, columns=sectors)
     y = database.Y.loc[database.Y.index.get_level_values(-1) == product].sum(axis=0)
-    for label, aliases in (FD_GROUPS if final_demand is None else final_demand).items():
+    for label, aliases in (final_demand_groups(database) if final_demand is None else final_demand).items():
         selected = y.index.get_level_values(-1).astype(str).str.casefold().isin([a.casefold() for a in aliases])
         name = "FD · " + label
         uses[name] = (y[selected].groupby(level="Region").sum().reindex(regions, fill_value=0)
@@ -58,12 +69,19 @@ def trade_matrix(database, product):
     regions = list(database.get_index("Region"))
     return result.groupby(level=0).sum().reindex(index=regions, columns=regions)
 
-def check_targets(database, workbook):
+def check_targets(database, workbook, *, sectors=None):
     """Check the prepared observations; these are not independent validation."""
     output = pd.read_excel(workbook, sheet_name="Total outputs")
     trades = pd.read_excel(workbook, sheet_name="Trades")
     output = output.dropna(subset=["Sector", "Region", "Quantity"])
     trades = trades.dropna(subset=["Sector_from", "Region_from", "Region_to", "Quantity"])
+    if sectors is not None:
+        sectors=set(sectors)
+        missing=sectors-set(database.get_index('Sector'))
+        if missing:
+            raise ValueError(f'Selected target sectors are absent from the database: {sorted(missing)}')
+        output=output.loc[output.Sector.isin(sectors)]
+        trades=trades.loc[trades.Sector_from.isin(sectors)]
     x = database.X.iloc[:, 0]
     x.index = pd.MultiIndex.from_arrays([x.index.get_level_values("Region"), x.index.get_level_values(-1)])
     results = []
@@ -95,7 +113,7 @@ class UseProfile:
 
     Amounts retain signed observations. Missing demand groups and nonpositive
     denominators are unavailable, never inferred as zero. Totals cover only
-    intermediate use and the selected final-consumption groups.
+    intermediate use and all final-demand categories (or explicit selected groups).
     """
     product: str
     shares: pd.DataFrame
@@ -106,8 +124,9 @@ class UseProfile:
 def use_profile(database, product, *, final_demand=None, minimum_total=1e-6):
     """Combine all supplying origins and normalise selected uses to 100%.
 
-    The default final consumers are households, government and NPISH. Investment,
-    stocks and margins are excluded. ``minimum_total`` is in database units.
+    The default includes every Y category: consumption, investment, stocks,
+    margins and other native categories. An explicit mapping can select groups.
+    ``minimum_total`` is in database units.
     """
     if not np.isfinite(minimum_total) or minimum_total < 0:
         raise ValueError('minimum_total must be nonnegative.')
