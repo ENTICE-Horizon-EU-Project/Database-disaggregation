@@ -287,3 +287,15 @@ dust. It uses MARIO scenario/reset/recalculation APIs; it does not rerun CVXLab.
 The settings are versioned in `config/zero-activity-finalization.json`.
 Production and trade can change, and the stage reports those changes against
 the accepted disaggregation. The original checkpoint remains available.
+
+## License
+
+The original software in this repository is licensed under the GNU General
+Public License, version 3 only (`GPL-3.0-only`). See [LICENSE](LICENSE).
+
+Third-party materials in compatibility patches, datasets and classifications
+are governed by their respective license terms. The same applies to project and
+third-party logos. Access to and redistribution of the GTAP database are
+governed by the [GTAP database terms](https://www.gtap.agecon.purdue.edu/databases/documents/GTAP12DataBase_TermsConditions.pdf).
+The [D2.4 inventory release](https://doi.org/10.5281/zenodo.20592036) is
+published separately under CC BY-NC-SA 4.0.
